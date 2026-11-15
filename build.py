@@ -835,6 +835,8 @@ def run_cxfreeze(skip_flasher=False, source_root=None):
         "includes": includes,
         "excludes": excludes,
         "bin_includes": MSVC_RUNTIME_DLLS,
+        # Qt 使用 Windows ICU。PATH 里的第三方 icuuc.dll 同名但 ABI 不兼容。
+        "bin_excludes": ["icuuc.dll"],
         "include_files": include_files,
         "optimize": 2,
         "build_exe": BUILD_DIR,
