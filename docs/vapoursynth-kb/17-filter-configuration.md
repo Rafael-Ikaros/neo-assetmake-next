@@ -5,8 +5,8 @@
 
 ## 内置处理链
 
-`default_pipeline.vpy` 的 `FINAL_RESIZER` / `FINAL_RESIZE_OPTIONS` 只负责尺寸缩放，
-不指定 YUV420P8。处理顺序为源 → 颜色解释 → 旋转 → 图片循环 → output 1 →
+普通和RIFE模板均以 `FINAL_RESIZER = resize_final` 默认处理最终内容几何：RAVU放大、扩核Hermite缩小、等尺寸直通，mixed先缩后放，无Lanczos失败回退。
+`FINAL_RESIZE_OPTIONS` 不强制 YUV420P8；处理顺序为源 → 颜色解释 → 旋转 → 图片循环 → output 1 →
 截取 → 裁剪 → `process_source()` → 缩放 → output 0。
 
 RIFE 模板在旋转之后插入补帧和项目磁盘缓存，将该节点另存为 output 2；
@@ -16,6 +16,10 @@ output 1 与 output 0 共享它。脚本保留处理中的位深与颜色，最�
 
 输入已有颜色标签时保留；缺少标签时按源类型和原始高度补足解释。
 显示支路转换到 sRGB/709/full。自定义脚本应保留真实颜色属性，不应伪造设备标签。
+
+## 必需 RAVU/Hermite 包
+
+源码根和EXE所在目录各自需要 `tools/vs-ravu`。基础构建按 `resources/packaging/vs-ravu.json` 固定manifest/DLL SHA，校验并收集完整插件、私有依赖和许可/源码文件；冻结后再验同一份清单及全部payload。缺失/损坏/未获清单认可的包会阻止构建，运行时不会回退Lanczos。当前源码工作树未自动安装二进制，需用已有 `install_bundle.py` 向明确根目录首次安装；不覆盖旧包、不自动下载。命令、真实SHA及Vulkan要求见 [部署说明](../ravu-testing.md#部署同一个已验证原生包)。RIFE仍是独立可选DLC，不能代替此必需包。
 
 ## 缓存配置与对应测试
 
@@ -45,7 +49,7 @@ output 1 与 output 0 共享它。脚本保留处理中的位深与颜色，最�
 的 `r9_mod_v33` DLL 和 `rife-v4.6_ensembleFalse` 模型。启用电脑需要 Vulkan GPU/驱动
 及 [Microsoft VC++ v14 x64运行库](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)。
 DLL导入包含VCOMP140.DLL和MSVC v14运行库；基础R79包不包含VCOMP140.DLL。
-这些要求只适用于选用RIFE的电脑。
+RIFE模型及VCOMP140要求只适用于选用RIFE的电脑；基础RAVU/Hermite本身也需要可用的Vulkan驱动，不能因未选RIFE而省略。
 
 ### 安装与打包（给开发者）
 
@@ -66,7 +70,7 @@ DLL导入包含VCOMP140.DLL和MSVC v14运行库；基础R79包不包含VCOMP140.
 | `$dlcOutput` | DLC ZIP 的保存位置；不是运行程序时的依赖目录 |
 
 按你的实际位置修改变量。`--app-dir` 决定安装目标；`.` 只是当前 PowerShell 工作目录，
-不会自动表示源码根。主程序基础构建只包含 R79 媒体树，明确排除可选 RIFE 和通用扩展。
+不会自动表示源码根。主程序基础构建包含 R79 媒体树及已验证RAVU/Hermite必需包，仍明确排除可选 RIFE 和通用扩展。
 因此“先装依赖再构建”也不会把 DLC 收入基础包；给产物目录补装也不会同步源码目录。
 
 **从源码运行时安装或修复：**
@@ -142,7 +146,7 @@ uv run python plugin_distribution.py verify --app-dir .
 uv run python plugin_distribution.py clean --app-dir .
 ```
 
-构建只校验R79基础媒体树，不校验或收集扩展；CI不再下载整套插件/模型。
+构建校验R79基础媒体树和RAVU/Hermite必需包，不校验或收集这里的可选扩展。公共Actions在明确配置RAVU_BUNDLE_URL（HTTPS）和RAVU_BUNDLE_SHA256后，会先验ZIP再临时解包并安装固定包，随后冻结；不配置则明确停止，不下载整套可选插件/模型。配置及本地ZIP SHA见 [Actions取包说明](../ravu-testing.md#github-actions-在冻结前取包)。
 安装后的插件目录、依赖和模型仍通过现有runtime配置与身份校验供worker/VSPipe共用。
 无需改变现有R79下载变量，也不需要重新生成基础媒体工具包。
 
@@ -158,7 +162,7 @@ uv run python plugin_distribution.py clean --app-dir .
 2026-10-08 本地 R79 实际加载得到 63 个命名空间、308 个函数；逐项匹配教程的
 62 个命名空间、306 个函数，无缺项，多出的两项为图片读写 `imwri.Read/Write`。
 这个结果证明加载及接口存在，不证明每个参数组合、GPU 算子或模型的实际运算效果。
-默认链不自动开启 GPU、AI、去隔行、降噪和去色带。
+上述是2026-10-08的接口库存记录，不证明当前默认处理；当前RAVU/Hermite会使用GPU，隔行素材涉及场处理及设备去隔行，但不默认调用通用扩展的AI、降噪或去色带。
 
 ### 本次本地验证（2026-10-08）
 

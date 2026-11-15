@@ -43,11 +43,11 @@ clip = FINAL_RESIZER(
 clip.set_output(0)
 ```
 
-`FINAL_RESIZER` 默认 Lanczos，不指定 format，保留处理中的格式和位深。
-RIFE 处理结果可以保持 RGBS；显示支路按真实源颜色转到显示色彩空间。
+两套模板的 `FINAL_RESIZER = resize_final`：放大用 RAVU，缩小用随倍率扩核的 libplacebo Hermite，等尺寸原对象直通；mixed先缩下降轴，再放大上升轴。处理结束恢复源格式/位深与颜色属性，RGBH只在整个工作管线最终恢复half一次。缺少严格原生包时明确失败，不回退 Lanczos。
+RIFE 处理结果可以保持 RGBS；显示支路按真实源颜色转到显示色彩空间，视口采样不等于最终内容重建。原有无目标宽高的颜色/位深转换与RIFE前置RGBS转换仍可使用Lanczos，不作机械替换。部署见 [RAVU/Hermite](../ravu-testing.md)。
 
 导出模块的 `assetmaker_vs.encoding.prepare_encoding_clip()` 单独负责当前设备的
-YUV420P8、170m/limited 转换及设备方向，使用 error_diffusion。它不替脚本缩放尺寸。
+YUV420P8、170m/limited 转换及设备方向，使用 error_diffusion。最终内容尺寸由脚本确定；设备适配另处理非方形SAR的DAR留边、首场Bob去隔行和必要的缩小，不是RAVU失败回退。x264显式SAR 1:1。
 VSPipe Y4M 和 x264 使用这个编码适配结果。设备 transfer 名称 `170m` 在 resize
 中使用 `601`，两者对应数值代码 6。
 

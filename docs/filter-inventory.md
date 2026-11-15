@@ -1,6 +1,6 @@
 # 当前滤镜与插件清单
 
-源码基线：`25b6e4127f2dd5257aaf3bb67d97cd68a4b11525`，2026-10-13。默认包采用 Lanczos；RIFE 60 fps为独立脚本与DLC；此表来自实际脚本和分发清单，不代表用户本机已安装或每个插件已执行测试。
+当前工作树基线 `f93012f`。两套模板默认最终内容几何采用 RAVU 放大、扩核 Hermite 缩小、等尺寸直通；mixed先缩后放。严格原生后端是基础构建必需包，RIFE 60 fps仍为可选独立脚本与DLC。此表来自脚本和分发清单，不代表用户本机已部署或所有GPU/素材组合都已验收。
 
 ## 默认实际执行的处理
 
@@ -8,13 +8,15 @@
 |---|---|---|
 | `lsmas.LWLibavSource` | 视频输入与索引 | [L-SMASH-Works](https://github.com/HomeOfAviSynthPlusEvolution/L-SMASH-Works) |
 | `imwri.Read` | 图片输入 | [vs-imwri](https://github.com/vapoursynth/vs-imwri) |
-| `resize.Lanczos` | 输出缩放、色彩/位深转换；适应窗口预览 | [VapourSynth](https://github.com/vapoursynth/vapoursynth) / [zimg](https://github.com/sekrit-twc/zimg) |
+| `assetmaker_placebo.RavuFloat` | 最终内容放大（含单轴、非整数倍率）；固定RAVU MAIN权重 | 项目 `native/assetmaker_placebo` / [mpv-prescalers](https://github.com/bjin/mpv-prescalers) |
+| `assetmaker_placebo.Resample` | 最终内容缩小：libplacebo扩核Hermite；mixed下降轴先处理 | 项目适配器 / [libplacebo](https://github.com/haasn/libplacebo) |
+| `resize.Lanczos` | 无目标宽高的颜色/位深转换、适应窗口预览；不是最终内容几何回退 | [VapourSynth](https://github.com/vapoursynth/vapoursynth) / [zimg](https://github.com/sekrit-twc/zimg) |
 | `resize.Point` | 最近邻像素放大预览 | [VapourSynth](https://github.com/vapoursynth/vapoursynth) |
 | `std.CropAbs`、`Transpose`、`FlipHorizontal`、`FlipVertical`、`Turn180` | 按编辑参数裁剪和旋转 | [VapourSynth](https://github.com/vapoursynth/vapoursynth) |
 | `std.AssumeFPS`、`Loop` | 图片生成指定帧率/帧数的循环片段 | [VapourSynth](https://github.com/vapoursynth/vapoursynth) |
 | `std.SetFrameProps`、`AddBorders` | 颜色属性与必要的编码尺寸补边 | [VapourSynth](https://github.com/vapoursynth/vapoursynth) |
 
-`FINAL_RESIZER = core.resize.Lanczos`，`FINAL_RESIZE_OPTIONS = {}`。尺寸缩放不指定输出格式，保留源格式和位深；之后单独按设备合同转换为 YUV420P8，保留原有 error_diffusion 抖动。 `process_source()` 直接返回输入；DFTTest 与 neo_f3kdb 的代码在说明字符串中，当前未执行。默认链不启用降噪、去色带、锐化、去隔行、插帧、HDR tone mapping 或 AI 放大。默认脚本不包含RIFE；选择独立 rife_pipeline.vpy后仅将低于 60 fps 的视频插到 60 fps，详见 [配置步骤](vapoursynth-kb/17-filter-configuration.md#可选-rife-插帧到-60-fps)。
+`FINAL_RESIZER = resize_final`，`FINAL_RESIZE_OPTIONS = {}`。最终几何保留源格式、位深与颜色属性，不做HDR tone mapping；设备边界另行转换YUV420P8并保留error_diffusion。隔行源先同帧分场缩放后重织；设备输出按首场Bob去隔行、方形像素和DAR留边处理，不改变编辑时间轴。`process_source()`仍直接返回输入；DFTTest与neo_f3kdb仅作未执行示例。RAVU使用固定训练权重，不等于另装通用AI放大包。缺失/损坏必需包时明确报错，不自动下载或回退；源码和冻结版均须安装清单锁定的完整 `tools/vs-ravu`，见 [RAVU/Hermite部署](ravu-testing.md)。默认普通脚本仍不包含RIFE；选择独立 rife_pipeline.vpy后仅将低于60fps的多帧视频插到60fps，缓存和output1/2语义不变，详见 [配置步骤](vapoursynth-kb/17-filter-configuration.md#可选-rife-插帧到-60-fps)。
 
 `config/vs_runtime.json` 的 `native_plugin_dirs` 和 `python_module_dirs` 均为空；当前应用内的用户覆盖配置或项目自定义脚本可以改变实际配置，本清单不推定那些本机内容。
 
@@ -89,6 +91,6 @@
 | `yadifmod` | r10 | `yadifmod` | 允许自动加载 | [HomeOfVapourSynthEvolution/VapourSynth-Yadifmod](https://github.com/HomeOfVapourSynthEvolution/VapourSynth-Yadifmod) |
 | `znedi3` | r3.3 | `znedi3` | 允许自动加载 | [sekrit-twc/znedi3](https://github.com/sekrit-twc/znedi3) |
 
-基础包内置的命名空间：`std`、`resize`、`text`、`avs`、`lsmas`、`imwri`。`text` 与 `avs` 不在当前默认画面处理链调用。
+基础包命名空间：`std`、`resize`、`text`、`avs`、`lsmas`、`imwri`，以及独立必需包提供的 `assetmaker_placebo`。`text` 与 `avs` 不在当前默认画面处理链调用。`std.SeparateFields/DoubleWeave/SelectEvery`用于同帧场缩放，设备端首场Bob去隔行；不默认启用通用扩展的去隔行插件。
 
 来源：[`default_pipeline.vpy`](../resources/vapoursynth/default_pipeline.vpy)、[`display.py`](../resources/vapoursynth/python/assetmaker_vs/display.py)、[`vs_runtime.json`](../config/vs_runtime.json)、[`vs-plugins.json`](../resources/packaging/vs-plugins.json)。LSMASHSource/IMWRI 上游地址另核对了 [官方 VSRepo](https://github.com/vapoursynth/vsrepo) 的包元数据。mvutensils 的上游地址来自项目已有滤镜文档；其实际安装字节来自清单指定的 PyPI wheel。

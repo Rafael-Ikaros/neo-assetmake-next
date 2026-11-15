@@ -143,6 +143,8 @@ class RuntimeLayout:
     wheel_metadata_dir: Path
     wheel_metadata: Path
     wheel_record: Path
+    native_dependency_dirs: tuple[Path, ...] = ()
+    strict_native_bundle: Path | None = None
 
     def identity_files(self) -> tuple[Path, ...]:
         """返回实际 runtime 分发文件，按相对路径 Ordinal 稳定排序。"""
@@ -207,6 +209,21 @@ def _layout_for(app_dir: str | os.PathLike[str]) -> RuntimeLayout:
             directory for directory in extension_dirs
             if directory.name in autoload_ids
         )
+    strict_bundle=root/'tools'/'vs-ravu'
+    strict_dirs=()
+    dependency_dirs=()
+    if strict_bundle.exists():
+        from .native_bundle import NativeBundleError,validate_required_bundle
+        try:
+            if not strict_bundle.resolve().is_relative_to(root):
+                raise NativeBundleError('native.bundle_path: escaped app root')
+            validate_required_bundle(root)
+        except NativeBundleError as error:
+            raise RuntimeLayoutError(str(error)) from error
+        strict_dirs=(strict_bundle/'plugins',)
+        dependency_dirs=(strict_bundle/'deps',)
+    else:
+        strict_bundle=None
     return RuntimeLayout(
         app_dir=root,
         media_root=media,
@@ -229,7 +246,10 @@ def _layout_for(app_dir: str | os.PathLike[str]) -> RuntimeLayout:
             runtime / "native-plugins" / "01-lsmas",
             runtime / "native-plugins" / "02-imwri",
             *extension_dirs,
+            *strict_dirs,
         ),
+        native_dependency_dirs=dependency_dirs,
+        strict_native_bundle=strict_bundle,
         wheel_metadata_dir=metadata_dir,
         wheel_metadata=metadata_dir / "METADATA",
         wheel_record=metadata_dir / "RECORD",
@@ -321,6 +341,7 @@ def sanitize_runtime_process_environment(
         layout.vs_package_dir,
         layout.runtime_root,
         *layout.bundled_native_plugin_dirs,
+        *getattr(layout,'native_dependency_dirs',()),
         system_root / "System32",
         system_root,
     )

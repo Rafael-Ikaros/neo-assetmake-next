@@ -103,9 +103,11 @@ Windows 缺失 runtime 目录时记录一次部署提示，保留 GUI 启动。�
 ## 滤镜清单
 
 [完整清单](filter-inventory.md) 给出当前默认实际调用、64 个扩展/依赖包的锁定版本、命名空间、加载策略和 GitHub 上游。
-默认 `process_source()` 原样返回，采用 Lanczos，尺寸缩放保留源格式和位深；默认未启用 DFTTest、neo_f3kdb、插帧或 AI 放大。
+当前 `process_source()` 原样返回；两套模板最终内容几何默认采用 RAVU 放大、扩核 Hermite 缩小、等尺寸直通，mixed先缩后放，保留源格式/位深与颜色属性。严格原生包已成为基础构建必需依赖；下方Lanczos与最小包记录保留为历史，不再表示当前最终几何算法和依赖范围。详见 [部署与验证边界](ravu-testing.md)。
 
-## 追加：Lanczos、保留缩放位深与可选 RIFE 60 fps
+## 历史追加：Lanczos、保留缩放位深与可选 RIFE 60 fps
+
+本节及下节记录当时的迁移验收，不代表当前RAVU/Hermite默认几何和必需包范围；当前行为以上方链接与实际模板为准。
 
 按用户澄清：默认及预览缩放改为 Lanczos；“去掉量化”指尺寸缩放不指定 format=vs.YUV420P8。尺寸缩放保留源格式/位深，之后在设备输出边界单独转换格式/颜色；恢复原有 error_diffusion 抖动。8-bit设备合同和x264设置保留。RIFE使用独立rife_pipeline.vpy按需选择；默认内置脚本不含RIFE，只将低于60fps的多帧视频插到60；图片、单帧和>=60fps素材保留原帧率。没有新增GUI开关或迁移旧项目schema，旧trim帧号切换RIFE后必须重新核对。
 

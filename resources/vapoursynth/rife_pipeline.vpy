@@ -1,7 +1,7 @@
 # assetmaker-api: 1
 # assetmaker-mode: compatible
 # assetmaker-capabilities: source,trim,crop,rotation,resolution,image_loop
-# assetmaker-requires: lsmas.LWLibavSource,imwri.Read,rife.RIFE
+# assetmaker-requires: lsmas.LWLibavSource,imwri.Read,rife.RIFE,assetmaker_placebo.Capabilities,assetmaker_placebo.RavuFloat,assetmaker_placebo.Resample
 # assetmaker-editor-output: 1
 
 """AssetMaker 可选 RIFE compatible pipeline。
@@ -30,8 +30,12 @@ VS_CACHE_SIZE_MB = 16000  # 保留用户指定阈值；空闲/重载时通过退
 RIFE_DISK_CACHE_BYTES = 8 * 1024**3  # 项目补帧缓存总额上限 8 GiB
 VIDEO_SOURCE_CACHE = 1  # LWLibavSource 的 .lwi 索引缓存
 UNTAGGED_HD_MIN_HEIGHT = 720  # 未标记 YUV 源按原始高度推断矩阵
-FINAL_RESIZER = core.resize.Lanczos
-FINAL_RESIZE_OPTIONS = {}  # 尺寸缩放保留源格式和位深
+from assetmaker_vs.final_resize import resize_final, rotate_candidate_source, guard_candidate_crop, guard_rife_sources
+
+# 最终内容：RAVU 放大 / Hermite 缩小 / 等尺寸直通；mixed 先缩后放。
+# 必需原生包位于应用/源码根 tools/vs-ravu，缺失时明确报错，不回退 Lanczos。
+FINAL_RESIZER = resize_final
+FINAL_RESIZE_OPTIONS = {}  # 保留源格式、位深与颜色属性
 # 插帧会改变编辑时间轴的帧编号；请在开始编辑新素材前决定是否开启。
 # 旧项目仅保存 trim 帧编号，修改此开关后须重新检查入出点。
 RIFE_ENABLED = True
@@ -48,13 +52,7 @@ job = load_job(assetmaker_job, for_export=False)
 
 
 def rotate(clip, degrees):
-    if degrees == 90:
-        return core.std.FlipHorizontal(core.std.Transpose(clip))
-    if degrees == 180:
-        return core.std.Turn180(clip)
-    if degrees == 270:
-        return core.std.FlipVertical(core.std.Transpose(clip))
-    return clip
+    return rotate_candidate_source(clip, degrees)
 
 
 def crop_safely(clip, crop, target_width, target_height):
@@ -86,6 +84,7 @@ def crop_safely(clip, crop, target_width, target_height):
     height = height // y_step * y_step
     if width < x_step or height < y_step:
         return clip
+    clip = guard_candidate_crop(clip, top=top, height=height)
     return core.std.CropAbs(
         clip,
         width=width,
@@ -200,7 +199,7 @@ def interpolate_timeline(clip, *, kind):
         return interpolated
 
     # 磁盘命中时不创建 RIFE 实例；预览/导出跨进程复用同一组完整帧。
-    return cached_rife(
+    result = cached_rife(
         core, rgb, compute, project_root=job["project_root"],
         source_path=job["source"]["path"], rotation=job["transform"]["rotation"],
         target_fps=RIFE_TARGET_FPS, model_path=model_path,
@@ -216,6 +215,8 @@ def interpolate_timeline(clip, *, kind):
         },
         max_bytes=RIFE_DISK_CACHE_BYTES, num_frames=expected_count,
     )
+    result = guard_rife_sources(result, clip)
+    return result
 
 
 
@@ -278,4 +279,6 @@ clip = FINAL_RESIZER(
 )
 
 # 输出处理结果，保留颜色属性和精度；设备格式由导出适配层转换。
+# 沿用已验收设备适配层的内部标记；不再是用户可选的候选模式。
+clip = core.std.SetFrameProps(clip, _AssetMakerGeometryCandidate=1)
 clip.set_output(0)

@@ -374,6 +374,7 @@ class MediaPackagingTests(unittest.TestCase):
             [
                 "resources/vapoursynth/assetmaker_runner.vpy",
                 "resources/vapoursynth/default_pipeline.vpy",
+                "resources/vapoursynth/rife_pipeline.vpy",
                 *[
                     f"{helper_root}/{filename}"
                     for filename in (
@@ -387,10 +388,19 @@ class MediaPackagingTests(unittest.TestCase):
                         "runtime_layout.py",
                         "core_resources.py",
                         "native_plugins.py",
+                        "native_bundle.py",
                         "encoding.py",
+                        "device_adaptation.py",
                         "rife_cache.py",
+                        "final_resize.py",
+                        "ravu_float.py",
                     )
                 ],
+                "resources/vapoursynth/shaders/ravu/ravu-zoom-ar-r3.hook",
+                "resources/vapoursynth/shaders/ravu/ravu-zoom-ar-r3-rgb.hook",
+                "resources/vapoursynth/shaders/ravu/upstream.json",
+                "resources/vapoursynth/shaders/ravu/LICENSE",
+                "resources/vapoursynth/shaders/ravu/COPYING.GPL3",
             ],
         )
         for source, _destination in entries:

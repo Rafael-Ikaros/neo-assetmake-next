@@ -375,9 +375,39 @@ def verify_native_plugin_requirements(
     core: Any,
     state: NativePluginState,
     requirements: Iterable[str],
+    *,
+    app_dir: str | os.PathLike[str] | None = None,
+    script_path: str | os.PathLike[str] | None = None,
 ) -> None:
-    """确认 requirement callable 来自 builtin、配置目录或真正的内置 plugin。"""
+    """共用入口校验；内置模板绑定已验证包，自定义脚本保留显式目录规则。"""
+    expected_native = None
+    if app_dir is not None and script_path is not None:
+        app = Path(app_dir).resolve()
+        builtin_root = app / "resources" / "vapoursynth"
+        if Path(script_path).resolve() in (
+            (builtin_root / "default_pipeline.vpy").resolve(),
+            (builtin_root / "rife_pipeline.vpy").resolve(),
+        ):
+            from .native_bundle import NativeBundleError, validate_required_bundle
+
+            try:
+                manifest, _ = validate_required_bundle(app)
+            except NativeBundleError as error:
+                raise NativePluginPolicyError(
+                    "native_plugin.bundle_invalid", str(error)
+                ) from error
+            expected_native = (app / "tools/vs-ravu" / manifest["entrypoint"]).resolve()
     plugins = _plugins_by_namespace(core)
+    if expected_native is not None:
+        plugin = plugins.get("assetmaker_placebo")
+        source = _plugin_source(plugin, "assetmaker_placebo") if plugin is not None else None
+        if source != expected_native:
+            raise NativePluginPolicyError(
+                "native_plugin.source_mismatch",
+                f"内置模板必须使用已锁定的 {expected_native}；实际来源: {source}。"
+                "请移除配置目录中的旧 assetmaker_placebo 覆盖并重启 worker；"
+                "不能用其他 ABI1 DLL 替代 tools/vs-ravu 完整包。",
+            )
     for requirement in requirements:
         try:
             namespace, function_name = requirement.split(".", 1)
@@ -391,7 +421,10 @@ def verify_native_plugin_requirements(
                 "native_plugin.requirement_missing",
                 "缺少可调用 requirement "
                 f"{requirement}；已检查目录: "
-                f"{', '.join(map(str, state.configured_dirs)) or '(无)'}",
+                f"{', '.join(map(str, state.configured_dirs)) or '(无)'}"
+                + ("；请将经清单校验的 RAVU/Hermite 完整包安装至应用/源码根的 tools/vs-ravu，"
+                   "参见 docs/ravu-testing.md；不会回退 Lanczos。"
+                   if namespace == "assetmaker_placebo" else ""),
             )
         source = _plugin_source(plugins[namespace], namespace)
         if source is None:

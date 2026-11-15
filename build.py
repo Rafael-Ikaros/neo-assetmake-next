@@ -54,6 +54,7 @@ VS_CONTRACT_FILES = (
 VS_WORKER_SUPPORT_FILES = (
     "resources/vapoursynth/assetmaker_runner.vpy",
     "resources/vapoursynth/default_pipeline.vpy",
+    "resources/vapoursynth/rife_pipeline.vpy",
     "resources/vapoursynth/python/assetmaker_vs/__init__.py",
     "resources/vapoursynth/python/assetmaker_vs/job_api.py",
     "resources/vapoursynth/python/assetmaker_vs/script_header.py",
@@ -64,8 +65,18 @@ VS_WORKER_SUPPORT_FILES = (
     "resources/vapoursynth/python/assetmaker_vs/runtime_layout.py",
     "resources/vapoursynth/python/assetmaker_vs/core_resources.py",
     "resources/vapoursynth/python/assetmaker_vs/native_plugins.py",
+    "resources/vapoursynth/python/assetmaker_vs/native_bundle.py",
+    "resources/packaging/vs-ravu.json",
     "resources/vapoursynth/python/assetmaker_vs/encoding.py",
+    "resources/vapoursynth/python/assetmaker_vs/device_adaptation.py",
     "resources/vapoursynth/python/assetmaker_vs/rife_cache.py",
+    "resources/vapoursynth/python/assetmaker_vs/final_resize.py",
+    "resources/vapoursynth/python/assetmaker_vs/ravu_float.py",
+    "resources/vapoursynth/shaders/ravu/ravu-zoom-ar-r3.hook",
+    "resources/vapoursynth/shaders/ravu/ravu-zoom-ar-r3-rgb.hook",
+    "resources/vapoursynth/shaders/ravu/upstream.json",
+    "resources/vapoursynth/shaders/ravu/LICENSE",
+    "resources/vapoursynth/shaders/ravu/COPYING.GPL3",
 )
 
 
@@ -512,13 +523,28 @@ def _collect_vs_contract_include_files(project_root):
     return include_files
 
 
-def _collect_vs_plugin_include_files(project_root):
-    """Base builds use R79's lsmas/imwri; optional addons stay outside the package.
+def _verify_frozen_native_bundle(build_output, project_root):
+    """冻结后再次核对完整原生闭包和同一份必需包清单，不执行DLL。"""
+    from resources.vapoursynth.python.assetmaker_vs.native_bundle import (
+        NativeBundleError, sha256, validate_required_bundle,
+    )
+    relative = 'resources/packaging/vs-ravu.json'
+    if sha256(Path(build_output)/relative) != sha256(Path(project_root)/relative):
+        raise NativeBundleError('native.bundle_pin: 冻结包与源码的 RAVU/Hermite 清单不一致')
+    validate_required_bundle(build_output)
 
-    Installed extensions may be absent, incomplete or GPU-specific. They do not
-    affect a base build and can be installed separately into the resulting app.
+
+def _collect_vs_plugin_include_files(project_root):
+    """Require the approved RAVU/Hermite bundle; never emit a missing-backend build.
+
+    Ordinary VSRepo/RIFE optional addons still stay outside base builds. No DLL
+    is imported or probed here; source and frozen bundle paths/hashes are equal.
     """
-    return []
+    from resources.vapoursynth.python.assetmaker_vs.native_bundle import validate_required_bundle
+    root=Path(project_root).resolve()
+    bundle=root/'tools'/'vs-ravu'
+    _,files=validate_required_bundle(root)
+    return [(str(path),path.relative_to(root).as_posix()) for path in (bundle/'manifest.json',*files)]
 
 
 def _collect_vs_worker_support_files(project_root):
@@ -841,6 +867,7 @@ def run_cxfreeze(skip_flasher=False, source_root=None):
             build_output,
             Path(project_root) / MEDIA_MANIFEST_RELATIVE,
         )
+        _verify_frozen_native_bundle(build_output, project_root)
         license_file = os.path.join(BUILD_DIR, "frozen_application_license.txt")
         if os.path.exists(license_file):
             os.remove(license_file)

@@ -61,6 +61,12 @@ if (-not (Test-Path "tools/media")) {
 uv run --no-sync python media_distribution.py verify-tree --app-dir . --manifest resources/packaging/media-tools-r79-v1.json
 if ($LASTEXITCODE -ne 0) { throw "已有媒体目录不完整或版本不符；关闭程序后移出旧 tools/media，再重新部署" }
 
+# 另行取得已验证的完整 RAVU/Hermite 包；此处不自动下载或构建 DLL。
+# 当前工程交付包见 .research/native-shared-bundle-01；其他目录请替换实际路径。
+$ravuBundle = '.research/native-shared-bundle-01'
+uv run --no-sync python -I native/assetmaker_placebo/install_bundle.py --bundle "$ravuBundle" --app-dir . --expected-manifest-sha256 c372545373fe6c7a92aa75383b9bd03ca909d626fb51bf24cd85754962ffe5f1
+if ($LASTEXITCODE -ne 0) { throw "RAVU/Hermite 包安装失败；已有 tools/vs-ravu 不会被覆盖，请核对完整包及清单" }
+
 uv run --no-sync python main.py
 ```
 
@@ -107,7 +113,9 @@ tools\media\runtime\Lib\site-packages\vapoursynth\vspipe.exe --version
 文件完整性通过仍需要冻结版实际预览、导出验收。迁移状态见
 [R79 运行时与验收边界](docs/vapoursynth-kb/08-version-upgrade-notes.md)。
 
-默认安装版和便携包只包含正常制作所需的 R79 基础运行时（含 lsmas/imwri），不要求或打包 VSRepo 扩展、GPU 插件和 AI 模型。
+基础构建现在除 R79（含 lsmas/imwri）外，还**必须**包含 `tools/vs-ravu` 的已验证 RAVU/Hermite 原生包及 `resources/packaging/vs-ravu.json`。两套内置模板默认最终内容放大用RAVU、缩小用Hermite、等尺寸直通，mixed先缩后放；需可用Vulkan驱动，缺包明确报错而不回退Lanczos。视口采样、颜色/位深转换和RIFE前置RGBS转换不作机械替换。
+
+源码与冻结版使用同一相对布局和完整manifest/DLL哈希；build.py构建前及冻结后都验证必需包，缺包不会生成可分发安装文件。公共GitHub Actions可在配置 `RAVU_BUNDLE_URL`（HTTPS ZIP）与 `RAVU_BUNDLE_SHA256` 后于冻结前取包、验证并安装；同一路径覆盖手动Build和Release，未配置则明确停止。具体变量和本地ZIP SHA见 [Actions取包说明](docs/ravu-testing.md#github-actions-在冻结前取包)。本轮未上传ZIP或改GitHub设置，仍需用户提供可访问HTTPS地址。上述安装命令仅用于首次向空 `tools/vs-ravu` 安装，已有匹配包可跳过；旧包不自动覆盖。当前工程已验证包位于隔离交付目录，**未另行发布下载地址**；Git checkout不携带二进制，未取得该包前不要直接运行默认入口或打包。详细命令、固定SHA和排错见 [RAVU/Hermite部署说明](docs/ravu-testing.md)。可选VSRepo扩展和RIFE模型仍不属于基础构建要求。
 
 额外滤镜可单独安装到 `tools/vs-plugins/`，清单为 `resources/packaging/vs-plugins.json`。
 部署基础包后按需运行 `uv run python plugin_distribution.py sync --app-dir .`；

@@ -79,6 +79,7 @@ _dll_directory_handles = tuple(
         verified_runtime.layout.vs_package_dir,
         verified_runtime.layout.runtime_root,
         *verified_runtime.layout.bundled_native_plugin_dirs,
+        *verified_runtime.layout.native_dependency_dirs,
         *verified_runtime.runtime["plugins"]["native_plugin_dirs"],
     ))
 )
@@ -105,7 +106,10 @@ validate_invocation(
     api_version=assetmaker_api,
     mode=assetmaker_mode,
 )
-verify_native_plugin_requirements(vs.core, native_plugin_state, header["requires"])
+verify_native_plugin_requirements(
+    vs.core, native_plugin_state, header["requires"],
+    app_dir=verified_runtime.layout.app_dir, script_path=assetmaker_script,
+)
 verify_required_callables(vs.core, header["requires"])
 _verify_job_content("执行用户脚本前")
 graph = execute_user_script(

@@ -168,6 +168,11 @@ def build_x264_command(
         "high",
         "--output-csp",
         "i420",
+        # RenderJob's device canvas is square-pixel; VSPipe Y4M advertises
+        # A0:0, so carry the actual device policy explicitly in H.264/MP4.
+        # This changes signalling from unspecified to 1:1, not frame geometry.
+        "--sar",
+        "1:1",
         "--colormatrix",
         vui.colormatrix,
         "--colorprim",
