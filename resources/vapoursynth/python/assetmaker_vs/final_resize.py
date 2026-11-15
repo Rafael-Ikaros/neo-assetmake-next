@@ -1,15 +1,11 @@
-"""最终内容缩放候选实现；不处理 viewport、编码或 RIFE 输入转换。
-
-默认模板尚未切换：真实 HOOK/GPU/部署验收未完成。严格原生源码支持RGBS/GRAY
-及经显式颜色转换的整数/RGB/YUV；Hermite保持float32。独立请求上游output1/2
-不触发最终缩放，但正常worker先严格验证output0，故缺依赖时正常编辑加载也失败。
-"""
+"""两套内置模板的最终内容缩放，支持 RAVU、Hermite 和等尺寸直通。"""
 from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
+import sys
 import threading
 from typing import Any, Callable
 
@@ -51,8 +47,13 @@ def plan_resize(source_width: int, source_height: int,
     return ResizePlan("mixed", width, height)
 
 
-def shader_path() -> Path:
-    return Path(__file__).resolve().parents[2] / "shaders" / "ravu" / "ravu-zoom-ar-r3.hook"
+def shader_path(filename: str = "ravu-zoom-ar-r3.hook") -> Path:
+    # cx_Freeze 将 Python 模块放在 lib，shader 随应用根的 resources 分发。
+    if getattr(sys, "frozen", False):
+        vs_resources = Path(sys.executable).resolve().parent / "resources" / "vapoursynth"
+    else:
+        vs_resources = Path(__file__).resolve().parents[2]
+    return vs_resources / "shaders" / "ravu" / filename
 
 
 def shader_source(*, single_axis: bool = False, profile: str = "luma", primaries: int = 1) -> str:

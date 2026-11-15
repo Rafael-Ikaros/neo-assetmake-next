@@ -9,7 +9,6 @@ Transfer/gamut are not changed, linearized or tone-mapped by the RAVU stage.
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 import re
 from typing import Any
 
@@ -41,12 +40,13 @@ def require_native(vs: Any, operation: str) -> Any:
 
 
 def rgb_shader_source(*, single_axis: bool, primaries: int) -> str:
-    from .final_resize import FinalResizeError, SHADER_WHEN
-    root = Path(__file__).resolve().parents[2]/"shaders/ravu"
+    from .final_resize import FinalResizeError, SHADER_WHEN, shader_path
+
+    path = shader_path("ravu-zoom-ar-r3-rgb.hook")
     try:
-        raw = (root/"ravu-zoom-ar-r3-rgb.hook").read_bytes()
+        raw = path.read_bytes()
     except OSError as exc:
-        raise FinalResizeError("ravu.shader_missing","缺少锁定的 RGB RAVU shader") from exc
+        raise FinalResizeError("ravu.shader_missing", f"RGB RAVU shader 缺失: {path}") from exc
     if hashlib.sha256(raw).hexdigest() != RGB_SHA256:
         raise FinalResizeError("ravu.shader_hash","RGB RAVU 权重与锁定版本不符")
     source = raw.decode("utf-8")

@@ -293,6 +293,20 @@ class RavuResourceTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256((root/filename).read_bytes()).hexdigest(),digest)
         self.assertIn("LGPL", manifest["license"])
 
+    def test_frozen_loads_both_shaders_from_application_resources(self):
+        names = ("ravu-zoom-ar-r3.hook", "ravu-zoom-ar-r3-rgb.hook")
+        originals = {name: resize.shader_path(name).read_bytes() for name in names}
+        expected = {profile: resize.shader_source(profile=profile) for profile in ("luma", "rgb")}
+        with TemporaryDirectory() as directory:
+            app = Path(directory)
+            shader_dir = app / "resources" / "vapoursynth" / "shaders" / "ravu"
+            shader_dir.mkdir(parents=True)
+            for name, contents in originals.items():
+                (shader_dir / name).write_bytes(contents)
+            with patch("sys.frozen", True, create=True), patch("sys.executable", str(app / "vs_worker.exe")):
+                for profile, source in expected.items():
+                    self.assertEqual(resize.shader_source(profile=profile), source)
+
     def test_missing_or_tampered_shader_fails_explicitly(self):
         with TemporaryDirectory() as directory:
             path = Path(directory)/"test.hook"
