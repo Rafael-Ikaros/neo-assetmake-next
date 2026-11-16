@@ -204,9 +204,9 @@ class RealPreviewWorkerAcceptanceTests(unittest.TestCase):
         self.assertEqual(first.ndim, 3)
         self.assertEqual(first.shape[2], 3)
         self.assertGreater(float(first.mean()), 20.0, "首帧不得是黑帧")
-        self.assertGreater(
-            int(first[0, 0, 2]), int(first[0, 0, 0]), "worker 返回帧必须是 BGR"
-        )
+        # 输入与设备画布的宽高比不同，边缘可以是留黑。用画面内的像素检查 BGR。
+        center = first[first.shape[0] // 2, first.shape[1] // 2]
+        self.assertGreater(int(center[2]), int(center[0]), "worker 返回帧必须是 BGR")
 
         # 精确 seek 既观察 GUI frame index，也观察实际 client 送入 worker 的 index。
         request_count = len(client.frame_requests)
