@@ -283,9 +283,18 @@ jobs:
           # The native VSPipe loader rejects the browser manifest's relative DLL path.
           $driver = Get-Content -LiteralPath $icd.FullName -Raw | ConvertFrom-Json
           $driver.ICD.library_path = Join-Path $icd.DirectoryName 'vk_swiftshader.dll'
-          $manifest = Join-Path $env:RUNNER_TEMP 'assetmaker-swiftshader-icd.json'
+          # Hosted Windows jobs run as administrators, so Vulkan ignores VK_DRIVER_FILES.
+          $icdRoot = Join-Path $env:ProgramFiles 'AssetMakerCI'
+          New-Item -Path $icdRoot -ItemType Directory -Force | Out-Null
+          $manifest = Join-Path $icdRoot 'assetmaker-swiftshader-icd.json'
           $driver | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
-          "VK_DRIVER_FILES=$manifest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+          $registry = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+          if (-not (Test-Path -LiteralPath $registry)) {
+            New-Item -Path $registry -Force | Out-Null
+          }
+          New-ItemProperty -LiteralPath $registry -Name $manifest -PropertyType DWord -Value 0 -Force | Out-Null
+          "VK_LOADER_DEBUG=error" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Using runner SwiftShader from $($icd.DirectoryName)"
 
       # M3 worker tests intentionally do not skip without the portable runtime.
