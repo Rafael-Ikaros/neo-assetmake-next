@@ -1,5 +1,20 @@
 # 更新日志
 
+### v2.2.3（开发预览版）
+
+发布日期：2026-11-16
+
+#### 视频缩放与设备适配
+
+- 普通和 RIFE 内置模板默认使用 RAVU 放大、抗混叠 Hermite 缩小，等尺寸直接通过。宽高一轴放大、一轴缩小时，先缩小再放大。
+- 将隔行或非方形像素素材导出到设备画布时，保留帧率，按需去隔行，并以方形像素和留边保持画面比例。
+- 修复便携版放大时读取不到 RAVU shader 的问题，以及 Windows 打包误收不兼容的 ICU DLL 导致程序无法启动的问题。
+
+#### 构建与升级
+
+- 安装版和便携版构建时收录完整的 RAVU/Hermite 原生包，Windows 运行仍需可用的 Vulkan 驱动。源码运行和手动构建的依赖安装见部署说明。 [RAVU/Hermite 部署说明](https://github.com/Rafael-Ikaros/neo-assetmake-next/blob/v2.2.3/docs/ravu-testing.md)
+- 使用独立 RIFE 补帧功能时，下载同版 Release 的 `RIFE-DLC-r9_mod_v33.zip` 并合并到 EXE 所在目录。 [RIFE DLC 安装说明](https://github.com/Rafael-Ikaros/neo-assetmake-next/blob/v2.2.3/docs/rife-dlc-guide.md)
+
 ### v2.2.2（开发预览版）
 
 发布日期：2026-10-17
@@ -12,14 +27,7 @@
 - 标准 DLC 从当前 EXE 同级的 `tools/vs-rife/rife` 识别；默认模型改为跟随实际加载的 RIFE DLL，在其同级 `models/rife-v4.6_ensembleFalse` 中查找，修复冻结版错误定位到 `lib/tools` 导致“已启用 RIFE，但模型目录不存在”的问题。
 - 保留有效的手动外置插件目录，并优先使用该目录；仅在本机 DLC 可用时忽略已经失效的旧版本地 RIFE 目录，避免自动发现覆盖手动设置。
 - 手动指定外置模型时，运行环境识别与脚本执行使用一致的模型位置；文档说明应修改当前实际选用的脚本，避免修改另一份同名脚本而不生效。
-- 缓存参数不变：内置默认脚本工作缓存保持 4096 MB，RIFE 脚本工作缓存保持 16000 MB。
-
-#### 默认最终内容缩放与原生依赖
-
-- 普通与 RIFE 两套内置模板的最终内容几何默认改为 RAVU 放大（含单轴和非整数倍率）、抗混叠扩核 Hermite 缩小、等尺寸直通；混合轴先仅缩小下降轴，再仅放大上升轴。保留处理中的格式、位深和颜色属性，不在失败时回退 Lanczos。
-- 视口采样、编码颜色/位深转换和 RIFE 前置 RGBS 转换不作机械替换。output 0 为最终成品、output 1 为编辑画布，RIFE output 2 与共享项目磁盘缓存语义不变；设备端保持方形像素、DAR 留边、必要的去隔行及原有编码合同。
-- 基础构建现在必须安装清单锁定的完整 RAVU/Hermite 原生包至应用/源码根 `tools/vs-ravu`；源码与冻结版共用 `resources/packaging/vs-ravu.json` 的 manifest/DLL SHA 校验、插件/依赖分目录和 runtime fingerprint。缺包、错包或损坏时明确报错，构建前及冻结后校验，不再静默生成缺必需后端的安装文件，不自动下载。
-- 此原生包需要可用的 Vulkan 驱动；可选 RIFE DLC 和通用 VSRepo 扩展仍不是基础构建要求。已有 EXE 不会因修改源码或复制脚本自动升级；部署路径与限制见 [RAVU/Hermite 说明](ravu-testing.md)。本项不改变当前开发预览版版本号，也不代表已发布新安装包。
+- 本版未调整滤镜算法与缓存参数：内置默认脚本工作缓存保持 4096 MB，RIFE 脚本工作缓存保持 16000 MB。
 
 #### 临时项目与补帧缓存
 
