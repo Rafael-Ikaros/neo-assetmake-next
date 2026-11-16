@@ -589,6 +589,7 @@ class WorkerProcessTransportTests(unittest.TestCase):
                     layout.vs_package_dir,
                     layout.runtime_root,
                     *layout.bundled_native_plugin_dirs,
+                    *layout.native_dependency_dirs,
                     Path(system_root) / "System32",
                     Path(system_root),
                 )

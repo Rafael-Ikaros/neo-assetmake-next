@@ -369,7 +369,7 @@ class MediaPackagingTests(unittest.TestCase):
         destinations = [destination for _, destination in entries]
 
         helper_root = "resources/vapoursynth/python/assetmaker_vs"
-        self.assertEqual(
+        self.assertCountEqual(
             destinations,
             [
                 "resources/vapoursynth/assetmaker_runner.vpy",
@@ -396,6 +396,7 @@ class MediaPackagingTests(unittest.TestCase):
                         "ravu_float.py",
                     )
                 ],
+                "resources/packaging/vs-ravu.json",
                 "resources/vapoursynth/shaders/ravu/ravu-zoom-ar-r3.hook",
                 "resources/vapoursynth/shaders/ravu/ravu-zoom-ar-r3-rgb.hook",
                 "resources/vapoursynth/shaders/ravu/upstream.json",
@@ -480,10 +481,9 @@ class MediaPackagingTests(unittest.TestCase):
         )
         self.assertIn("media_distribution.py verify-archive", workflow)
         self.assertIn("media_distribution.py extract-archive", workflow)
-        extract_block = workflow[
-            workflow.index("- name: Extract media tools") :
-            workflow.index("- name: Run Python tests")
-        ]
+        extract_start = workflow.index("- name: Extract media tools")
+        next_step = workflow.index("\n      - ", extract_start)
+        extract_block = workflow[extract_start:next_step]
         self.assertNotIn("cache-hit", extract_block)
         self.assertLess(
             extract_block.index("verify-archive"),

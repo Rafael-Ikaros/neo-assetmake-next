@@ -85,7 +85,7 @@ class NativeBundleTests(unittest.TestCase):
 
     def test_layout_separates_autoload_entry_from_dependency_search_path(self):
         with TemporaryDirectory() as directory:
-            app=Path(directory)/'app';_build_r79_fixture(app)
+            app=Path(directory).resolve()/'app';_build_r79_fixture(app)
             native=app/'tools/vs-ravu';make_bundle(native)
             layout=resolve_runtime_layout(app)
             self.assertIn(native/'plugins',layout.bundled_native_plugin_dirs)

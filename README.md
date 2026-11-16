@@ -115,7 +115,7 @@ tools\media\runtime\Lib\site-packages\vapoursynth\vspipe.exe --version
 
 基础构建现在除 R79（含 lsmas/imwri）外，还**必须**包含 `tools/vs-ravu` 的已验证 RAVU/Hermite 原生包及 `resources/packaging/vs-ravu.json`。两套内置模板默认最终内容放大用RAVU、缩小用Hermite、等尺寸直通，mixed先缩后放；需可用Vulkan驱动，缺包明确报错而不回退Lanczos。视口采样、颜色/位深转换和RIFE前置RGBS转换不作机械替换。
 
-源码与冻结版使用同一相对布局和完整manifest/DLL哈希；build.py构建前及冻结后都验证必需包，缺包不会生成可分发安装文件。公共GitHub Actions可在配置 `RAVU_BUNDLE_URL`（HTTPS ZIP）与 `RAVU_BUNDLE_SHA256` 后于冻结前取包、验证并安装；同一路径覆盖手动Build和Release，未配置则明确停止。具体变量和本地ZIP SHA见 [Actions取包说明](docs/ravu-testing.md#github-actions-在冻结前取包)。本轮未上传ZIP或改GitHub设置，仍需用户提供可访问HTTPS地址。上述安装命令仅用于首次向空 `tools/vs-ravu` 安装，已有匹配包可跳过；旧包不自动覆盖。当前工程已验证包位于隔离交付目录，**未另行发布下载地址**；Git checkout不携带二进制，未取得该包前不要直接运行默认入口或打包。详细命令、固定SHA和排错见 [RAVU/Hermite部署说明](docs/ravu-testing.md)。可选VSRepo扩展和RIFE模型仍不属于基础构建要求。
+源码与冻结版使用同一相对布局和锁定的原生包。GitHub Actions 会在测试和冻结前下载并校验 RAVU ZIP，便携版和安装版在构建时收录解包后的原生文件。源码 checkout 先部署原生包再运行默认入口或构建。 [下载 RAVU 依赖 ZIP](https://github.com/Rafael-Ikaros/neo-assetmake-next/releases/download/media-tools-r79-v1/assetmaker-ravu-shared-01.zip) · [部署命令和 SHA-256](docs/ravu-testing.md)
 
 额外滤镜可单独安装到 `tools/vs-plugins/`，清单为 `resources/packaging/vs-plugins.json`。
 部署基础包后按需运行 `uv run python plugin_distribution.py sync --app-dir .`；

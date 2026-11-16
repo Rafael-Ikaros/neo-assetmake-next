@@ -262,6 +262,32 @@ jobs:
             --archive $env:RAVU_BUNDLE_ARCHIVE --sha256 $env:RAVU_BUNDLE_SHA256 --app-dir .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Configure software Vulkan for runtime tests
+        shell: pwsh
+        run: |
+          $roots = @(
+            (Join-Path $env:ProgramFiles 'Google\Chrome\Application'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application')
+          )
+          $icd = foreach ($root in $roots) {
+            Get-ChildItem -Path (Join-Path $root '*\vk_swiftshader_icd.json') -File -ErrorAction SilentlyContinue |
+              Where-Object {
+                Test-Path -LiteralPath (Join-Path $_.DirectoryName 'vk_swiftshader.dll') -PathType Leaf
+              }
+          }
+          $icd = $icd | Sort-Object { [version]$_.Directory.Name } -Descending | Select-Object -First 1
+          if (-not $icd) {
+            throw 'The Windows runner does not have a Chrome or Edge SwiftShader Vulkan driver.'
+          }
+
+          # The native VSPipe loader rejects the browser manifest's relative DLL path.
+          $driver = Get-Content -LiteralPath $icd.FullName -Raw | ConvertFrom-Json
+          $driver.ICD.library_path = Join-Path $icd.DirectoryName 'vk_swiftshader.dll'
+          $manifest = Join-Path $env:RUNNER_TEMP 'assetmaker-swiftshader-icd.json'
+          $driver | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
+          "VK_DRIVER_FILES=$manifest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Using runner SwiftShader from $($icd.DirectoryName)"
+
       # M3 worker tests intentionally do not skip without the portable runtime.
       - name: Run Python tests
         shell: bash

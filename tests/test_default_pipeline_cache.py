@@ -44,6 +44,10 @@ class DefaultPipelineCacheTests(unittest.TestCase):
             resize=types.SimpleNamespace(Lanczos=mock.Mock()),
         )
         job_api = types.ModuleType("assetmaker_vs.job_api")
+        final_resize = types.ModuleType("assetmaker_vs.final_resize")
+        final_resize.resize_final = mock.Mock()
+        final_resize.rotate_candidate_source = mock.Mock()
+        final_resize.guard_candidate_crop = mock.Mock()
 
         class JobBoundaryReached(Exception):
             pass
@@ -57,6 +61,7 @@ class DefaultPipelineCacheTests(unittest.TestCase):
             "vapoursynth": fake_vs,
             "assetmaker_vs": types.ModuleType("assetmaker_vs"),
             "assetmaker_vs.job_api": job_api,
+            "assetmaker_vs.final_resize": final_resize,
         }), self.assertRaises(JobBoundaryReached):
             exec(compile(source, str(DEFAULT_PIPELINE), "exec"), {
                 "assetmaker_job": "unused.json",

@@ -28,7 +28,7 @@ def registered(path, directory):
 class BuiltinNativeSourceTests(unittest.TestCase):
     def test_both_builtins_reject_missing_package_even_with_configured_old_abi(self):
         with TemporaryDirectory() as directory:
-            app = Path(directory)
+            app = Path(directory).resolve()
             lock = app/'resources/packaging/vs-ravu.json'
             lock.parent.mkdir(parents=True)
             shutil.copy2(ROOT/'resources/packaging/vs-ravu.json', lock)
@@ -42,7 +42,7 @@ class BuiltinNativeSourceTests(unittest.TestCase):
 
     def test_valid_bundle_does_not_allow_configured_old_dll_or_unknown_source(self):
         with TemporaryDirectory() as directory:
-            app = Path(directory);make_bundle(app/'tools/vs-ravu')
+            app = Path(directory).resolve();make_bundle(app/'tools/vs-ravu')
             for name in TEMPLATES:
                 for source in (app/'legacy/assetmaker_placebo.dll', None):
                     core, state, plugin = registered(source, app/'legacy')
@@ -54,7 +54,7 @@ class BuiltinNativeSourceTests(unittest.TestCase):
 
     def test_both_builtins_accept_exact_entrypoint_from_validated_package(self):
         with TemporaryDirectory() as directory:
-            app = Path(directory);make_bundle(app/'tools/vs-ravu')
+            app = Path(directory).resolve();make_bundle(app/'tools/vs-ravu')
             path = app/'tools/vs-ravu/plugins/assetmaker_placebo.dll'
             core, state, _ = registered(path, path.parent)
             for name in TEMPLATES:
@@ -64,7 +64,7 @@ class BuiltinNativeSourceTests(unittest.TestCase):
 
     def test_builtin_rejects_changed_payload_even_when_source_matches(self):
         with TemporaryDirectory() as directory:
-            app = Path(directory);make_bundle(app/'tools/vs-ravu')
+            app = Path(directory).resolve();make_bundle(app/'tools/vs-ravu')
             path = app/'tools/vs-ravu/plugins/assetmaker_placebo.dll'
             path.write_bytes(b'tampered data, never loaded')
             core, state, _ = registered(path, path.parent)
@@ -74,7 +74,7 @@ class BuiltinNativeSourceTests(unittest.TestCase):
 
     def test_custom_scripts_including_same_basename_keep_configured_directory_rules(self):
         with TemporaryDirectory() as directory:
-            app = Path(directory)
+            app = Path(directory).resolve()
             core, state, _ = registered(app/'legacy/assetmaker_placebo.dll', app/'legacy')
             for name in ('custom.vpy', *TEMPLATES):
                 with self.subTest(name=name):
@@ -86,7 +86,7 @@ class BuiltinNativeSourceTests(unittest.TestCase):
     def test_worker_loader_forwards_application_root_and_selected_script(self):
         from core.vs_runtime import vs_loader
         with TemporaryDirectory() as directory:
-            app = Path(directory)
+            app = Path(directory).resolve()
             script = app/'resources/vapoursynth/default_pipeline.vpy'
             core, state, _ = registered(app/'legacy/plugin.dll', app/'legacy')
             state = policy.NativePluginState((), (), state.plugin_sources)

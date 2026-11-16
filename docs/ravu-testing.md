@@ -16,7 +16,7 @@
 
 ### 部署同一个已验证原生包
 
-- 当前工程包：`.research/native-shared-bundle-01`，保留原包不覆盖；尚未提供公开下载地址，不自动下载或重建。
+- RAVU/Hermite 原生包已作为现有 R79 依赖 Release 的附件提供。 [下载 ZIP](https://github.com/Rafael-Ikaros/neo-assetmake-next/releases/download/media-tools-r79-v1/assetmaker-ravu-shared-01.zip)
 - DLL SHA256：`bfdc7733ca38d24a68ffe9546bdbeed6aac1ff9b6cd9fd18d799ca7b07bbd25b`。
 - manifest SHA256：`c372545373fe6c7a92aa75383b9bd03ca909d626fb51bf24cd85754962ffe5f1`。
 - `resources/packaging/vs-ravu.json` 是应用的必需包锁，不是可选VSRepo清单；锁定上述两个SHA。包内 `manifest.json`继续逐文件锁住10DLL及全部许可/重建源码，并列出基线CRT需求。
@@ -29,11 +29,11 @@ uv run python -I native/assetmaker_placebo/install_bundle.py `
   --expected-manifest-sha256 c372545373fe6c7a92aa75383b9bd03ca909d626fb51bf24cd85754962ffe5f1
 ```
 
-如果持有已交付的 ZIP，可在源码根安装同一份原生包。
+将已验收的 ZIP 下载到源码根后，可用以下命令安装。
 
 ```powershell
 uv run python -I native/assetmaker_placebo/bundle_archive.py install `
-  --archive .research/assetmaker-ravu-shared-01.zip `
+  --archive assetmaker-ravu-shared-01.zip `
   --sha256 1e49e5cc4bc2904987b90b59fdcb7223838ae754fe338e860948a6fafcff2438 `
   --app-dir .
 ```
@@ -50,10 +50,10 @@ uv run python -I native/assetmaker_placebo/bundle_archive.py install `
 
 | Repository Actions variable | 值 |
 | --- | --- |
-| `RAVU_BUNDLE_URL` | 用户另行提供的、runner可直接读取的 **HTTPS ZIP** 地址；不是网页或本地路径 |
+| `RAVU_BUNDLE_URL` | [现有依赖 Release 的 ZIP 直链](https://github.com/Rafael-Ikaros/neo-assetmake-next/releases/download/media-tools-r79-v1/assetmaker-ravu-shared-01.zip) |
 | `RAVU_BUNDLE_SHA256` | `1e49e5cc4bc2904987b90b59fdcb7223838ae754fe338e860948a6fafcff2438`（本次交付ZIP的真实SHA） |
 
-位置：仓库 Settings → Secrets and variables → Actions → Variables。这里只说明配置方法，本轮**没有修改GitHub设置、上传、发布或触发workflow**。尚无公开下载地址，用户须在适合的托管位置提供下面同一ZIP；地址可配置不等于该地址已部署。
+两个变量已在仓库 Settings → Secrets and variables → Actions → Variables 中配置。
 
 本地ZIP：`.research/assetmaker-ravu-shared-01.zip`，41个文件与 `.research/native-shared-bundle-01` 逐字节相同；ZIP根直接包含manifest.json/plugins/deps/source/licenses，不再包一层目录。可用以下命令从同一包生成新的输出文件，不覆盖旧ZIP：
 
@@ -68,7 +68,7 @@ ZIP SHA与内层manifest SHA `c3725453...ffe5f1`、DLL SHA `bfdc7733...bbd25b`�
 
 执行顺序：校验配置 → 取得并校验R79（原流程不变）→ 缓存或下载RAVU ZIP → 无论缓存命中与否先核ZIP SHA → 用新的临时目录解包 → 核固定manifest/DLL和全payload/CRT → 调现有install_bundle安装到tools/vs-ravu → Python测试/冻结。缓存键包含必需锁和ZIP SHA，缓存不能替代验证。下载内容独立目录保存，脚本以`python -I`从源码根运行，不执行归档内脚本或DLL。
 
-build.py既有冻结前收包/冻结后验证仍生效；Actions还对冻结目录和解压后的便携目录调用 `bundle_archive.py verify-tree`，核其必需锁与源码相同及完整原生payload。此工具只作静态校验，不新增GPU探针。已有workflow渲染/应用验收仍保留，实际运行成功需相应运行时/驱动；本轮未执行Actions或实际冻结。
+冻结前后均校验原生包。Actions 也使用 `bundle_archive.py verify-tree` 检查冻结目录和解压后的便携目录。Windows 托管 runner 的媒体测试使用系统浏览器自带的 SwiftShader 软件 Vulkan。桌面应用运行时使用本机 Vulkan 驱动。
 
 ## 2. 三项可审核实现
 
@@ -219,4 +219,4 @@ Clang、C17、固定R79/libplacebo真实头：共享owner修订 `.research/nativ
 
 新共享owner实现见 `native/assetmaker_placebo/shared_gpu.c/h`：每已加载插件模块一个引用计数Vulkan/log，节点仍独立dispatch/hook/纹理/LUT；同一非递归锁覆盖创建、parser、帧GPU操作和释放。最后引用销毁设备，freeNode在锁外，共享日志不捕获VSCore/Filter。`tests/test_native_lifecycle_contract.py` 是源码契约检查，不是GPU运行证明。额外待执行 `tests/helpers/probe_native_lifecycle.py:lifecycle_checks(vs)` 在已获授权且核对hash的进程中保留24个节点、并行请求、释放重建、无效parser失败及链式释放，核对Capabilities生命周期计数；不加载DLL，也不替代完整strict_checks，须由获授权审核方调用并设置进程超时以发现死锁。
 
-共享owner完整严格探针和真实预览/RIFE/MP4的审核方证据见第6节；本次默认切换的源码、单元与真实包静态收集证据见第5节。尚未完成：全面故障注入/生命周期压力、模型质量及各色域transfer素材、物理设备播放及任意VFR容器、代表性连续帧性能、真正冻结构建和完整发行许可审计。两套模板现在默认RAVU/Hermite，但没有提交、推送、发布或版本调整；不能把源码默认切换表述为已发布新包或所有生产场景都已验收。
+共享 Vulkan 设备的严格探针结果见第 6 节。Windows 便携版已从正常界面预览并完整导出 1581 帧真实素材，另用小尺寸样本手动验证了 RAVU 放大导出。实体通行证设备播放仍待验证。
