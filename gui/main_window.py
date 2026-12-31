@@ -247,8 +247,25 @@ class MainWindow(QMainWindow):
         header_layout.setContentsMargins(SPACE_LG, 0, SPACE_MD, 0)
         header_layout.setSpacing(SPACE_SM)
 
-        self.logo_label = QLabel("EP")
-        self.logo_label.setObjectName("logo_label")
+        from PyQt6.QtGui import QPixmap
+        self.logo_label = QLabel()
+        _brand_logo = os.path.join(self._app_dir, "resources", "icons", "brand_logo.png")
+        _logo_pm = QPixmap(_brand_logo) if os.path.isfile(_brand_logo) else QPixmap()
+        if not _logo_pm.isNull():
+            self.logo_label.setObjectName("logo_icon_label")
+            self.logo_label.setFixedSize(28, 28)
+            self.logo_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.logo_label.setPixmap(
+                _logo_pm.scaled(
+                    28,
+                    28,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        else:
+            self.logo_label.setText("EP")
+            self.logo_label.setObjectName("logo_label")
         header_layout.addWidget(self.logo_label)
 
         title_label = QLabel("ArkEPass Studio")
@@ -3903,11 +3920,13 @@ class MainWindow(QMainWindow):
                     if not (zip_path.is_file() and zip_path.stat().st_size > 0):
                         raise RuntimeError("云端干员素材包下载超时或缓存未落盘")
 
+                import hashlib
+                from core.operator_compat import resolve_sidecar_cache_dirs
+                short_key = hashlib.sha1(oid.encode("utf-8")).hexdigest()[:12]
                 dest_root = (
-                    Path(self._app_dir)
-                    / ".assetmaker-work"
-                    / "imported_ops"
-                    / sanitize_op_id(oid)
+                    resolve_sidecar_cache_dirs()["operators"].parent
+                    / "studio_ops"
+                    / short_key
                 )
                 op_dir = extract_operator_zip_to_workdir(zip_path, dest_root)
                 epcfg_path = op_dir / CONFIG_FILENAME

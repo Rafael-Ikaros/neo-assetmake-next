@@ -252,6 +252,11 @@ QLabel#logo_label {{
     font-weight: 800;
     padding: 3px 7px;
 }}
+QLabel#logo_icon_label {{
+    background: transparent;
+    border-radius: {RADIUS_SM}px;
+    padding: 0;
+}}
 QLabel#app_title_label {{
     color: {pal.text};
     font-size: {FONT_MD}px;

@@ -29,7 +29,6 @@ from PyQt6.QtWidgets import (
 from qfluentwidgets import (
     BodyLabel,
     CaptionLabel,
-    ComboBox,
     FluentIcon,
     PrimaryPushButton,
     ProgressBar,
@@ -119,7 +118,7 @@ class SettingsPage(QWidget):
         title_col.setContentsMargins(0, 0, 0, 0)
         title_col.setSpacing(2)
         title_col.addWidget(TitleLabel("系统设置"))
-        title_col.addWidget(CaptionLabel("主题外观 · 镜像源与 Sidecar · 工坊默认项 · RIFE AI 补帧 DLC · 关于"))
+        title_col.addWidget(CaptionLabel("主题外观 · Sidecar 引擎 · 工坊默认项 · RIFE AI 补帧 DLC · 关于"))
         h_lay.addLayout(title_col)
         h_lay.addStretch()
 
@@ -165,22 +164,8 @@ class SettingsPage(QWidget):
         u_lay.addLayout(row_sb)
         lay.addWidget(c_ui)
 
-        # 02 下载镜像源与 Go Sidecar 引擎
-        c_net, n_lay = self._section_card("下载镜像源与 Go Sidecar 引擎")
-        row_mir = QHBoxLayout()
-        row_mir.setSpacing(SPACE_MD)
-        row_mir.addWidget(
-            self._row_desc("固件与资源加速源", "优先从官方高速镜像拉取，不可达时自动回退 GitHub"), 1
-        )
-        self.cmb_mirror = ComboBox()
-        self.cmb_mirror.setMinimumWidth(220)
-        self.cmb_mirror.addItem("官方镜像优先（推荐）", userData="auto")
-        self.cmb_mirror.addItem("直连 GitHub", userData="direct")
-        self.cmb_mirror.addItem("gh-proxy.com 镜像加速", userData="ghproxy")
-        self.cmb_mirror.currentIndexChanged.connect(self._on_mirror_changed)
-        row_mir.addWidget(self.cmb_mirror)
-        n_lay.addLayout(row_mir)
-
+        # 02 Go Sidecar 设备引擎（默认直连官方国内高速镜像，不可达时自动回退 GitHub）
+        c_net, n_lay = self._section_card("Go Sidecar 设备引擎")
         row_sc = QHBoxLayout()
         row_sc.setSpacing(SPACE_MD)
         self.lbl_sidecar_info = CaptionLabel("Go Sidecar 状态：检测中...")
@@ -343,7 +328,8 @@ class SettingsPage(QWidget):
 
     def _local_misc_cache_dirs(self) -> list[Path]:
         app_dir = self._dlc.app_dir
-        dirs = [resolve_sidecar_cache_dirs()["apps"]]
+        sc_dirs = resolve_sidecar_cache_dirs()
+        dirs = [sc_dirs["apps"], sc_dirs["operators"].parent / "studio_ops"]
         for rel in ("temp", "cache", "rife_cache"):
             cand = app_dir / rel
             if cand.exists():
@@ -609,17 +595,6 @@ class SettingsPage(QWidget):
         self.lbl_rife_badge.style().polish(self.lbl_rife_badge)
         self.lbl_rife_dir.setText(f"目录: {self._dlc.app_dir / 'tools' / 'vs-rife'}")
 
-    def _on_mirror_changed(self) -> None:
-        if self._loading or not self._sidecar.is_running:
-            return
-        mirror = str(self.cmb_mirror.currentData() or "auto")
-        threading.Thread(
-            target=lambda: self._sidecar.set_update_mirror(mirror),
-            name="MirrorCfg",
-            daemon=True,
-        ).start()
-        self.toast_requested.emit(f"已切换下载加速源: {self.cmb_mirror.currentText()}", "success")
-
     def _on_restart_sidecar(self) -> None:
         self.lbl_sidecar_info.setText("正在重启 Go Sidecar 引擎...")
 
@@ -640,9 +615,9 @@ class SettingsPage(QWidget):
         self.btn_install_rife.setEnabled(False)
         self.rife_progress_bar.setValue(0)
         self.rife_progress_bar.setVisible(True)
-        self.lbl_rife_dl_stage.setText("正在连接镜像源下载 RIFE AI 补帧加速包...")
+        self.lbl_rife_dl_stage.setText("正在连接官方镜像下载 RIFE AI 补帧加速包...")
         self.lbl_rife_dl_stage.setVisible(True)
-        use_mirror = str(self.cmb_mirror.currentData() or "auto") != "direct"
+        use_mirror = True
 
         def _worker():
             try:
