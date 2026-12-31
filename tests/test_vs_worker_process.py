@@ -278,6 +278,26 @@ class VSRuntimeFingerprintTests(unittest.TestCase):
             compute_runtime_fingerprint(self.root, runtime), before
         )
 
+    def test_fingerprint_tracks_ravu_payload_and_rejects_missing_weight(self):
+        (self.helper / "final_resize.py").write_text("# candidate\n", encoding="utf-8")
+        shader_root = self.root / "resources/vapoursynth/shaders/ravu"
+        shader_root.mkdir(parents=True)
+        for name in ("ravu-zoom-ar-r3.hook", "ravu-zoom-ar-r3-rgb.hook", "upstream.json", "LICENSE", "COPYING.GPL3"):
+            (shader_root / name).write_bytes(b"original")
+        runtime = VSRuntimeConfig()
+        before = compute_runtime_fingerprint(self.root, runtime)
+        rgb_weights = shader_root / "ravu-zoom-ar-r3-rgb.hook"
+        rgb_weights.write_bytes(b"rgb-changed")
+        self.assertNotEqual(compute_runtime_fingerprint(self.root, runtime), before)
+        rgb_weights.write_bytes(b"original")
+        self.assertEqual(compute_runtime_fingerprint(self.root, runtime), before)
+        weights = shader_root / "ravu-zoom-ar-r3.hook"
+        weights.write_bytes(b"changed")
+        self.assertNotEqual(compute_runtime_fingerprint(self.root, runtime), before)
+        weights.unlink()
+        with self.assertRaises(VSLoaderError):
+            compute_runtime_fingerprint(self.root, runtime)
+
     def test_fingerprint_tracks_r79_builtin_plugins(self):
         """被 native policy 信任的 R79 builtin DLL 必须进入会话身份。"""
         plugin = self.plugins / "avscompat.dll"
@@ -569,6 +589,7 @@ class WorkerProcessTransportTests(unittest.TestCase):
                     layout.vs_package_dir,
                     layout.runtime_root,
                     *layout.bundled_native_plugin_dirs,
+                    *layout.native_dependency_dirs,
                     Path(system_root) / "System32",
                     Path(system_root),
                 )

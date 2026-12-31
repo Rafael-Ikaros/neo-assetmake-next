@@ -3,7 +3,7 @@
 #define MyAppName "ArknightsPassMaker"
 #define MyAppNameCN "明日方舟通行证素材工具箱"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.2.2"
+  #define MyAppVersion "2.2.3"
 #endif
 #define MyAppPublisher "Rafael-ban"
 #define MyAppURL "https://github.com/Rafael-ban/neo-assetmake-next"

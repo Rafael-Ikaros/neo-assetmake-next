@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "status": "candidate-not-default",
+  "repository": "https://github.com/bjin/mpv-prescalers",
+  "commit": "b3f0a59d68f33b7162051ea5970a5169558f0ea2",
+  "license": "LGPL-3.0-or-later",
+  "incorporated_gpl_text_source": "https://www.gnu.org/licenses/gpl-3.0.txt",
+  "files": {
+    "ravu-zoom-ar-r3.hook": "eb0c3744af3615c99281a6ff74d1276a5cc7527a30a0bd54984aeb43d0cb2eea",
+    "ravu-zoom-ar-r3-rgb.hook": "3262afa5a27ff7ee7c95c34f86ffeea69de8526c70de593bcb8d4bb09e0e919f",
+    "LICENSE": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
+    "COPYING.GPL3": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+  },
+  "weights": {
+    "encoding": "little-endian float32 payload; GPU texture storage rgba16f",
+    "ravu_zoom_lut3": {
+      "size": [45, 2592, 4],
+      "sha256": "e0091b14bc99c44722c8df95d9d68c3ae660769685e41cc1ee77cf96ca4164fc"
+    },
+    "ravu_zoom_lut3_ar": {
+      "size": [18, 2592, 4],
+      "sha256": "75dec6c5bfc4cea3a3c7681e758835728c530cf06f0d06a6c6f15671a7cb5574"
+    }
+  },
+  "adaptation": "Original files unchanged. RGB derivative preserves rgba16f weight LUT semantics, uses raw FLOAT32 signals and only local reversible AR normalization, clamps mathematical PSD eigenvalues against roundoff, substitutes explicit primaries coefficients and removes dual-axis WHEN only for host-validated single-axis upscaling. Field positions get explicit parity phase. No global normalization or learned-kernel DC renormalization. GPU verification pending.",
+  "pipeline": {"upscale": "RAVU", "downscale": "libplacebo Hermite with widening", "identity": "original clip", "mixed": "Hermite decreasing axis then RAVU increasing axis"},
+  "backend_limits": "Strict ABI1 native source supports finite raw RGBS/GRAYS with |value|<=1e8; Python adapts integer8-16/float16 and RGB/YUV while preserving source format; half is widened for the complete pipeline and rounded only at final restoration. P3-D65 primaries12 use explicit D65-derived Y weights. Hermite supports planar integer8-16/float32. Interlaced vertical subsampling0/1 needs even per-field planes, with upstream crop/rotation/RIFE guards. Numerical/GPU/fault-injection/binary distribution gates remain unverified, so builtin switches stay False. No automatic unsafe legacy fallback."
+}

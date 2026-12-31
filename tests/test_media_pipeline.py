@@ -149,6 +149,7 @@ class MediaToolchainTests(unittest.TestCase):
             ("--colorprim", "smpte170m"),
             ("--transfer", "smpte170m"),
             ("--range", "tv"),
+            ("--sar", "1:1"),
         ):
             self.assertIn(flag, x264)
             self.assertEqual(x264[x264.index(flag) + 1], value)

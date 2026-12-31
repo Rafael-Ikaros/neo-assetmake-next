@@ -48,7 +48,8 @@ class DefaultPipelineHeaderTests(unittest.TestCase):
         )
         self.assertEqual(
             header.requires,
-            ("lsmas.LWLibavSource", "imwri.Read"),
+            ("lsmas.LWLibavSource", "imwri.Read", "assetmaker_placebo.Capabilities",
+             "assetmaker_placebo.RavuFloat", "assetmaker_placebo.Resample"),
         )
 
 
@@ -86,6 +87,7 @@ class DefaultPipelineSemanticTests(unittest.TestCase):
                 namespace = {
                     "clip": source,
                     "core": SimpleNamespace(resize=SimpleNamespace(Lanczos=resize)),
+                    "resize_final": resize,
                     "vs": SimpleNamespace(YUV420P8=100),
                     "output": {
                         "display_width": 360, "display_height": 640,

@@ -101,6 +101,7 @@ def load_vapoursynth(
                     layout.vs_package_dir,
                     layout.runtime_root,
                     *layout.bundled_native_plugin_dirs,
+                    *getattr(layout,'native_dependency_dirs',()),
                     *(Path(path).resolve() for path in config.plugins.native_plugin_dirs),
                 )
             )
@@ -167,6 +168,8 @@ def verify_vapoursynth_native_plugins(
     module: Any,
     runtime: VSRuntimeConfig | dict[str, Any],
     requirements: list[str],
+    *,
+    script_path: str | os.PathLike[str] | None = None,
 ) -> None:
     """在用户脚本执行前核验 required callable 与实际 native plugin 来源。"""
     global _native_plugin_state
@@ -199,7 +202,10 @@ def verify_vapoursynth_native_plugins(
         )
         if handle is not None:
             _optional_plugin_handles.append(handle)
-        verify_native_plugin_requirements(module.core, _native_plugin_state, requirements)
+        verify_native_plugin_requirements(
+            module.core, _native_plugin_state, requirements,
+            app_dir=_loaded_layout.app_dir, script_path=script_path,
+        )
     except NativePluginPolicyError as error:
         raise VSLoaderError(str(error)) from error
 

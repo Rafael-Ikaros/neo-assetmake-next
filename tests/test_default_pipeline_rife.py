@@ -43,6 +43,7 @@ def _rife_function(core, model_path, *, enabled=True, target_fps=60, cache=None)
             "source": {"path": str(Path(model_path) / "source.mp4")},
             "transform": {"rotation": 90},
         },
+        "guard_rife_sources": lambda result, source: result,  # isolated RIFE timeline test, not boundary proof
         "cached_rife": cache if cache is not None else (
             lambda core, rgb, factory, **kwargs: factory()
         ),
@@ -61,7 +62,8 @@ class RifeTemplateTests(unittest.TestCase):
             header.capabilities,
             ("source", "trim", "crop", "rotation", "resolution", "image_loop"),
         )
-        self.assertEqual(header.requires, ("lsmas.LWLibavSource", "imwri.Read", "rife.RIFE"))
+        self.assertEqual(header.requires, ("lsmas.LWLibavSource", "imwri.Read", "rife.RIFE",
+            "assetmaker_placebo.Capabilities", "assetmaker_placebo.RavuFloat", "assetmaker_placebo.Resample"))
         tree = ast.parse(PIPELINE.read_text(encoding="utf-8"))
         settings = {
             node.targets[0].id: ast.literal_eval(node.value)

@@ -1,5 +1,20 @@
 # 更新日志
 
+### v2.2.3（开发预览版）
+
+发布日期：2026-11-16
+
+#### 视频缩放与设备适配
+
+- 普通和 RIFE 内置模板默认使用 RAVU 放大、抗混叠 Hermite 缩小，等尺寸直接通过。宽高一轴放大、一轴缩小时，先缩小再放大。
+- 将隔行或非方形像素素材导出到设备画布时，保留帧率，按需去隔行，并以方形像素和留边保持画面比例。
+- 修复便携版放大时读取不到 RAVU shader 的问题，以及 Windows 打包误收不兼容的 ICU DLL 导致程序无法启动的问题。
+
+#### 构建与升级
+
+- 安装版和便携版构建时收录完整的 RAVU/Hermite 原生包，Windows 运行仍需可用的 Vulkan 驱动。源码运行和手动构建的依赖安装见部署说明。 [RAVU/Hermite 部署说明](https://github.com/Rafael-Ikaros/neo-assetmake-next/blob/v2.2.3/docs/ravu-testing.md)
+- 使用独立 RIFE 补帧功能时，下载同版 Release 的 `RIFE-DLC-r9_mod_v33.zip` 并合并到 EXE 所在目录。 [RIFE DLC 安装说明](https://github.com/Rafael-Ikaros/neo-assetmake-next/blob/v2.2.3/docs/rife-dlc-guide.md)
+
 ### v2.2.2（开发预览版）
 
 发布日期：2026-10-17

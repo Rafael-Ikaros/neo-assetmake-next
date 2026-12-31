@@ -301,9 +301,19 @@ def compute_runtime_fingerprint(
             if path.is_file() and "__pycache__" not in path.parts:
                 _file(
                     digest,
-                    f"bundled/{path.relative_to(root / 'tools' / 'vs-plugins').as_posix()}",
+                    f"bundled-tools/{path.relative_to(root / 'tools').as_posix()}",
                     path,
                 )
+    # Installed strict bundle: bind dependency DLLs, manifest and supplied
+    # notices/source to exactly the same immutable worker/VSPipe identity.
+    if getattr(layout,'strict_native_bundle',None) is not None:
+        from .native_bundle import validate_required_bundle
+        bundle=layout.strict_native_bundle
+        _,files=validate_required_bundle(root)
+        _file(digest,'strict-native/required-lock.json',root/'resources/packaging/vs-ravu.json')
+        _file(digest,'strict-native/manifest.json',bundle/'manifest.json')
+        for path in files:
+            _file(digest,'strict-native/'+path.relative_to(bundle).as_posix(),path)
     # Optional RIFE is loaded from the app tree only when required. Bind its
     # actual plugin and model payload to the same worker/VSPipe identity.
     rife_directories = [("rife-dlc", root / "tools" / "vs-rife" / "rife")]
@@ -322,6 +332,14 @@ def compute_runtime_fingerprint(
             path = rife_dir / relative
             if path.is_file():
                 _file(digest, f"{label}/{relative}", path)
+    # Custom shader weights are executable filter inputs, not arbitrary helper
+    # data. Keep the general helper-data policy unchanged, but bind this exact
+    # payload to both worker and VSPipe identities whenever its helper ships.
+    helper = root / "resources" / "vapoursynth" / "python" / "assetmaker_vs"
+    if any((helper / name).is_file() for name in ("final_resize.py", "final_resize.pyc")):
+        shader_root = root / "resources" / "vapoursynth" / "shaders" / "ravu"
+        for name in ("ravu-zoom-ar-r3.hook", "ravu-zoom-ar-r3-rgb.hook", "upstream.json", "LICENSE", "COPYING.GPL3"):
+            _file(digest, f"ravu/{name}", shader_root / name)
     directories.extend(
         (f"native-{index}", Path(path).resolve())
         for index, path in enumerate(native_dirs)

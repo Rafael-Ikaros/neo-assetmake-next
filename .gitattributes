@@ -1,1 +1,5 @@
 /core/scripts/hostStartDrm.sh text eol=lf
+# Pinned upstream bytes are checked by SHA-256 on Windows as well.
+/resources/vapoursynth/shaders/ravu/*.hook -text whitespace=-blank-at-eol
+/resources/vapoursynth/shaders/ravu/LICENSE -text
+/resources/vapoursynth/shaders/ravu/COPYING.GPL3 -text

@@ -39,6 +39,14 @@ on:
         type: string
         default: ""
         description: 'R79 媒体工具 ZIP SHA-256；为空时读取仓库变量 MEDIA_TOOLS_R79_SHA256'
+      ravu_bundle_url:
+        type: string
+        default: ""
+        description: '已验收 RAVU 原生包 HTTPS ZIP 地址；为空时读取 RAVU_BUNDLE_URL'
+      ravu_bundle_sha256:
+        type: string
+        default: ""
+        description: '该 ZIP 的 SHA-256；为空时读取 RAVU_BUNDLE_SHA256（不是 manifest/DLL SHA）'
 
 permissions:
   contents: read
@@ -54,6 +62,9 @@ jobs:
       MEDIA_TOOLS_MANIFEST: resources/packaging/media-tools-r79-v1.json
       MEDIA_TOOLS_URL: ${{ inputs.media_tools_url != '' && inputs.media_tools_url || vars.MEDIA_TOOLS_R79_URL }}
       MEDIA_TOOLS_SHA256: ${{ inputs.media_tools_sha256 != '' && inputs.media_tools_sha256 || vars.MEDIA_TOOLS_R79_SHA256 }}
+      RAVU_BUNDLE_ARCHIVE: .cache/ravu-native-download/assetmaker-ravu.zip
+      RAVU_BUNDLE_URL: ${{ inputs.ravu_bundle_url != '' && inputs.ravu_bundle_url || vars.RAVU_BUNDLE_URL }}
+      RAVU_BUNDLE_SHA256: ${{ inputs.ravu_bundle_sha256 != '' && inputs.ravu_bundle_sha256 || vars.RAVU_BUNDLE_SHA256 }}
 
     steps:
       - name: Checkout code
@@ -81,6 +92,16 @@ jobs:
               "或配置仓库变量 MEDIA_TOOLS_R79_URL/MEDIA_TOOLS_R79_SHA256"
             )
             exit 1
+          }
+
+      - name: Validate RAVU bundle configuration
+        shell: pwsh
+        run: |
+          $parsedUrl = $null
+          $urlValid = [Uri]::TryCreate($env:RAVU_BUNDLE_URL, [UriKind]::Absolute, [ref]$parsedUrl) -and $parsedUrl.Scheme -eq 'https'
+          $shaValid = $env:RAVU_BUNDLE_SHA256 -match '^[0-9A-Fa-f]{64}$'
+          if (-not $urlValid -or -not $shaValid) {
+            throw '请提供 ravu_bundle_url/ravu_bundle_sha256 或仓库变量 RAVU_BUNDLE_URL/RAVU_BUNDLE_SHA256；地址必须 HTTPS，SHA 是 ZIP 的真实 SHA256。'
           }
 
       # ========== 可选：版本同步（仅 release 时传入） ==========
@@ -217,6 +238,65 @@ jobs:
             exit $LASTEXITCODE
           }
 
+      - name: Cache approved RAVU ZIP
+        uses: actions/cache@v4
+        id: cache-ravu-bundle
+        with:
+          path: .cache/ravu-native-download/assetmaker-ravu.zip
+          key: ravu-native-${{ hashFiles('resources/packaging/vs-ravu.json') }}-${{ env.RAVU_BUNDLE_SHA256 }}
+
+      - name: Download approved RAVU ZIP on cache miss
+        if: steps.cache-ravu-bundle.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          # 独立新空目录存下载内容；脚本/解释器不从该目录运行。
+          $directory = Split-Path -Parent $env:RAVU_BUNDLE_ARCHIVE
+          New-Item -ItemType Directory -Path $directory -ErrorAction Stop | Out-Null
+          Invoke-WebRequest -Uri $env:RAVU_BUNDLE_URL -OutFile $env:RAVU_BUNDLE_ARCHIVE -MaximumRetryCount 3
+
+      - name: Verify ZIP and install locked RAVU bundle
+        shell: pwsh
+        run: |
+          # 即使缓存命中也先校验ZIP，再临时解包和核固定manifest/DLL/全payload。
+          uv run --no-sync python -I native/assetmaker_placebo/bundle_archive.py install `
+            --archive $env:RAVU_BUNDLE_ARCHIVE --sha256 $env:RAVU_BUNDLE_SHA256 --app-dir .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Configure software Vulkan for runtime tests
+        shell: pwsh
+        run: |
+          $roots = @(
+            (Join-Path $env:ProgramFiles 'Google\Chrome\Application'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application')
+          )
+          $icd = foreach ($root in $roots) {
+            Get-ChildItem -Path (Join-Path $root '*\vk_swiftshader_icd.json') -File -ErrorAction SilentlyContinue |
+              Where-Object {
+                Test-Path -LiteralPath (Join-Path $_.DirectoryName 'vk_swiftshader.dll') -PathType Leaf
+              }
+          }
+          $icd = $icd | Sort-Object { [version]$_.Directory.Name } -Descending | Select-Object -First 1
+          if (-not $icd) {
+            throw 'The Windows runner does not have a Chrome or Edge SwiftShader Vulkan driver.'
+          }
+
+          # The native VSPipe loader rejects the browser manifest's relative DLL path.
+          $driver = Get-Content -LiteralPath $icd.FullName -Raw | ConvertFrom-Json
+          $driver.ICD.library_path = Join-Path $icd.DirectoryName 'vk_swiftshader.dll'
+          # Hosted Windows jobs run as administrators, so Vulkan ignores VK_DRIVER_FILES.
+          $icdRoot = Join-Path $env:ProgramFiles 'AssetMakerCI'
+          New-Item -Path $icdRoot -ItemType Directory -Force | Out-Null
+          $manifest = Join-Path $icdRoot 'assetmaker-swiftshader-icd.json'
+          $driver | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
+
+          $registry = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+          if (-not (Test-Path -LiteralPath $registry)) {
+            New-Item -Path $registry -Force | Out-Null
+          }
+          New-ItemProperty -LiteralPath $registry -Name $manifest -PropertyType DWord -Value 0 -Force | Out-Null
+          "VK_LOADER_DEBUG=error" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Using runner SwiftShader from $($icd.DirectoryName)"
+
       # M3 worker tests intentionally do not skip without the portable runtime.
       - name: Run Python tests
         shell: bash
@@ -286,6 +366,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
+          uv run --no-sync python -I native/assetmaker_placebo/bundle_archive.py verify-tree --app-dir ArknightsPassMaker
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $retiredArtifacts = @(
             "ArknightsPassMaker/config/vsconfig.json",
             "ArknightsPassMaker/lib/core/vs_graph.pyc",
@@ -365,6 +447,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
+          uv run --no-sync python -I native/assetmaker_placebo/bundle_archive.py verify-tree --app-dir $portableApp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Host "Portable archive extraction smoke test OK"
           foreach ($addonRoot in @("tools/vs-plugins", "tools/vs-rife")) {
             if (Test-Path -LiteralPath (Join-Path $portableApp $addonRoot)) {

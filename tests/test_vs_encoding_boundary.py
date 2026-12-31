@@ -10,18 +10,12 @@ from tests.test_vs_output_contract import (
 )
 
 
-class BoundaryNode(FakeVideoNode):
-    def __init__(self, *, family=2, name="RGBS", format_id=200, **kwargs):
-        super().__init__(format_id=format_id, format_name=name, **kwargs)
-        self.format.color_family = family
-
-
 class BoundaryCore:
     def __init__(self):
         self.calls = []
         self.resize = SimpleNamespace(Lanczos=self.convert)
         self.std = SimpleNamespace(
-            ModifyFrame=FakeStd.ModifyFrame, AddBorders=self.borders,
+            FrameEval=self.frame_eval, ModifyFrame=self.modify_frame, AddBorders=self.borders,
             Turn180=self.rotate, SetFrameProps=self.props,
         )
 
@@ -31,10 +25,25 @@ class BoundaryCore:
         for index in range(clip.num_frames):
             clip.get_frame(index).close()
         return BoundaryNode(
-            family=1, name="YUV420P8", format_id=100,
+            family=BoundaryVS.YUV, name="YUV420P8", format_id=BoundaryVS.YUV420P8,
+            sample_type=BoundaryVS.INTEGER, bits_per_sample=8,
             width=clip.width, height=clip.height, num_frames=clip.num_frames,
             fps=(clip.fps_num, clip.fps_den),
         )
+
+    @staticmethod
+    def frame_eval(clip, *, eval, prop_src, clip_src):
+        selected = copy.copy(clip)
+        selected.get_frame = lambda index: eval(index, prop_src.get_frame(index)).get_frame(index)
+        return selected
+
+    @staticmethod
+    def modify_frame(clip, *, clips, selector):
+        if clips is clip:
+            return FakeStd.ModifyFrame(clip=clip, clips=clips, selector=selector)
+        selected = copy.copy(clip)
+        selected.get_frame = lambda index: selector(index, [node.get_frame(index) for node in clips])
+        return selected
 
     def borders(self, clip, *, right, bottom):
         self.calls.append(("borders", (right, bottom)))
@@ -55,6 +64,8 @@ class BoundaryCore:
 
 
 class BoundaryVS:
+    INTEGER = 0
+    FLOAT = 1
     RGB = 2
     YUV = 1
     GRAY = 3
@@ -70,6 +81,17 @@ class BoundaryVS:
     def get_output(self, index):
         assert index == 0
         return FakeVideoOutputTuple(self.clip, None, 0)
+
+
+class BoundaryNode(FakeVideoNode):
+    def __init__(
+        self, *, family=BoundaryVS.RGB, name="RGBS", format_id=200,
+        sample_type=BoundaryVS.FLOAT, bits_per_sample=32, **kwargs,
+    ):
+        super().__init__(format_id=format_id, format_name=name, **kwargs)
+        self.format.color_family = family
+        self.format.sample_type = sample_type
+        self.format.bits_per_sample = bits_per_sample
 
 
 def rgb_node(**kwargs):

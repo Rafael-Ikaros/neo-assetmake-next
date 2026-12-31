@@ -1,4 +1,4 @@
-"""Base freezing never requires or includes optional native/GPU extensions."""
+"""基础冻结必需 RAVU/Hermite，但不要求可选 VSRepo/RIFE 扩展。"""
 
 from __future__ import annotations
 
@@ -31,6 +31,9 @@ class MinimalBuildTests(unittest.TestCase):
                 patch.object(build, "_clean_pycache"),
                 patch.object(build, "get_site_packages", return_value=str(root)),
                 patch.object(build, "_collect_media_tool_include_files", return_value=media_files),
+                patch.object(build, "_collect_vs_plugin_include_files", return_value=[
+                    ('required-native.dll', 'tools/vs-ravu/plugins/assetmaker_placebo.dll')]),
+                patch.object(build, "_verify_frozen_native_bundle") as verify_native,
                 patch.object(build, "_verify_frozen_media_tool_tree") as verify_media,
                 patch("plugin_distribution.verify_plugins", side_effect=RuntimeError(
                     "rife: missing or invalid librife_windows_x86-64.dll"
@@ -40,6 +43,7 @@ class MinimalBuildTests(unittest.TestCase):
                 self.assertTrue(build.run_cxfreeze(skip_flasher=True))
             verify_optional.assert_not_called()
             verify_media.assert_called_once()
+            verify_native.assert_called_once()
             included = freezer.setup.call_args.kwargs["options"]["build_exe"]["include_files"]
             self.assertIn(media_files[0], included)
             destinations = [str(destination).replace("\\", "/") for _, destination in included]

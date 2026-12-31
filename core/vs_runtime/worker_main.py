@@ -843,7 +843,9 @@ class WorkerServer:
             )
 
             restore_vapoursynth_resources(vs, self.runtime)
-            verify_vapoursynth_native_plugins(vs, self.runtime, header["requires"])
+            verify_vapoursynth_native_plugins(
+                vs, self.runtime, header["requires"], script_path=script_path
+            )
         except ProtocolError as error:
             self._close_snapshot(snapshot, error)
             self._send_error(
