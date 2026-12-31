@@ -20,7 +20,15 @@ from config.constants import (
     SUPPORTED_VIDEO_FORMATS, SUPPORTED_IMAGE_FORMATS, LOGO_WIDTH, LOGO_HEIGHT
 )
 from gui.widgets.drop_overlay import DropOverlayWidget
-from gui.styles import COLOR_TEXT_PRIMARY, COLOR_BG_ELEVATED, COLOR_BORDER, hex_with_alpha
+from gui.widgets.toast import ToastBanner
+from gui.styles import (
+    COLOR_TEXT_PRIMARY, COLOR_BG_ELEVATED, COLOR_BORDER,
+    SPACE_XXL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, CTRL_H_LG, CTRL_H_MD,
+    apply_app_theme, build_shell_qss, get_palette, get_theme_id, hex_with_alpha,
+)
+from core.sidecar_client import SidecarClient, SidecarStatus
+from core.dlc_manager import DlcManager
+from gui.pages import DeviceHubPage, StoreFilesPage, FirmwareFlashPage, SettingsPage
 from config.epconfig import EPConfig, EditorTrackState, VSScriptState, CONFIG_FILENAME
 from config.vs_runtime import (
     default_vs_runtime_user_path,
@@ -43,26 +51,27 @@ from core.vs_runtime.trust import (
 from qfluentwidgets import (
     PushButton, PrimaryPushButton, ToolButton, TransparentToolButton,
     TabWidget, SegmentedWidget,
-    SubtitleLabel, StrongBodyLabel, BodyLabel, CaptionLabel,
+    TitleLabel, SubtitleLabel, StrongBodyLabel, BodyLabel, CaptionLabel,
     CardWidget, HyperlinkButton,
     ComboBox, SpinBox,
     DoubleSpinBox, CheckBox, LineEdit,
     ScrollArea, FluentIcon,
-    setCustomStyleSheet, isDarkTheme, setThemeColor, themeColor
+    isDarkTheme, setThemeColor, themeColor
 )
 from PyQt6.QtGui import QAction, QDesktopServices, QKeySequence, QIcon, QShortcut
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QSplitter, QMenuBar, QMenu, QStatusBar,
+    QSplitter, QMenuBar, QMenu, QStatusBar, QFrame, QPushButton, QStackedWidget,
     QFileDialog, QMessageBox, QLabel, QScrollArea,
     QCheckBox, QComboBox, QDoubleSpinBox,
     QSpinBox, QLineEdit, QTabWidget, QDialog, QApplication
 )
-from PyQt6.QtCore import Qt, QSettings, QTimer, QUrl
+from PyQt6.QtCore import Qt, QSettings, QTimer, QUrl, pyqtSignal
 import os
 import sys
 import logging
 import tempfile
+import threading
 import shutil
 import filecmp
 from pathlib import Path
@@ -74,11 +83,17 @@ logger = logging.getLogger(__name__)
 class MainWindow(QMainWindow):
     """主窗口"""
 
+    _studio_push_done = pyqtSignal(str, str)
+    _store_op_import_done = pyqtSignal(bool, str, str)  # (ok, epconfig_path, message)
+
     def __init__(self, parent=None):
         super().__init__(parent)
 
         from utils.file_utils import get_app_dir
         self._app_dir = get_app_dir()
+        self._sidecar = SidecarClient(self._app_dir)
+        self._dlc_manager = DlcManager(self._app_dir)
+        self._active_theme_id = get_theme_id() or "prts"
 
         self._config: Optional[EPConfig] = None
         self._project_path: str = ""
@@ -196,21 +211,18 @@ class MainWindow(QMainWindow):
             logger.warning(f"窗口图标文件不存在: {icon_path}")
 
     def _setup_ui(self):
-        """设置UI"""
-        self.setWindowTitle(f"{APP_NAME} v{APP_VERSION_LABEL}")
-        self.setMinimumSize(1200, 900)  # 增大最小高度，确保内容完全显示
+        """设置 UI（严格遵循 DESIGN.md：Fluent 2 4px 间距 + IBM Carbon 0-4px 工业几何）"""
+        self.setWindowTitle(f"ArkEPass Studio & Toolbox v{APP_VERSION_LABEL}")
+        self.setMinimumSize(1200, 800)
         self.menuBar().setVisible(False)
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint |
                             Qt.WindowType.WindowMinMaxButtonsHint | Qt.WindowType.WindowCloseButtonHint)
-        # 启用透明背景 — CSS border-radius 仅影响绘制不裁剪窗口形状，
-        # 必须配合 WA_TranslucentBackground + paintEvent 实现真正的圆角裁剪
-        # https://doc.qt.io/qt-6/qt.html#WidgetAttribute-enum
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self._light_bg_color = "#f0f4f9"
-        self._dark_bg_color = "#202020"
-        self._bg_color = self._dark_bg_color if isDarkTheme() else self._light_bg_color
-        self._bg_pixmap = None
-        self._corner_radius = 16.0
+        pal = get_palette(self._active_theme_id)
+        self._light_bg_color = "#f6f4f0"
+        self._dark_bg_color = "#141820"
+        self._bg_color = pal.bg
+        self._corner_radius = 8.0
         self._is_dragging = False
         self._drag_start_pos = None
         self._is_resizing = False
@@ -220,70 +232,59 @@ class MainWindow(QMainWindow):
         self._resize_margin = 8
 
         central_widget = QWidget()
+        central_widget.setObjectName("ark_root")
         self.setCentralWidget(central_widget)
 
         main_layout = QVBoxLayout(central_widget)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
-        # === 顶部标题栏 ===
+        # === 顶部克制 Fluent 2 标题栏 (44px) ===
         self.header_bar = QWidget()
         self.header_bar.setObjectName("header_bar")
-        _header_default_qss = "#header_bar { background-color: rgba(40, 40, 40, 0.7); color: white; border-top-left-radius: 16px; border-top-right-radius: 16px; } #header_bar > QLabel { font-weight: bold; font-size: 16px; }"
-        setCustomStyleSheet(
-            self.header_bar, _header_default_qss, _header_default_qss)
+        self.header_bar.setFixedHeight(44)
         header_layout = QHBoxLayout(self.header_bar)
-        header_layout.setContentsMargins(20, 8, 20, 8)
-        header_layout.setSpacing(24)
+        header_layout.setContentsMargins(SPACE_LG, 0, SPACE_MD, 0)
+        header_layout.setSpacing(SPACE_SM)
 
-        self.logo_label = QLabel("PRTS")
+        self.logo_label = QLabel("EP")
         self.logo_label.setObjectName("logo_label")
-        _logo_qss = "#logo_label { background-color: white; color: #ff6b8b; border-radius: 16px; padding: 8px 12px; font-size: 14px; font-weight: bold; }"
-        setCustomStyleSheet(self.logo_label, _logo_qss, _logo_qss)
         header_layout.addWidget(self.logo_label)
 
-        title_label = QLabel(APP_NAME)
-        setCustomStyleSheet(title_label, "font-size: 16px; font-weight: bold;",
-                            "font-size: 16px; font-weight: bold;")
+        title_label = QLabel("ArkEPass Studio")
+        title_label.setObjectName("app_title_label")
         header_layout.addWidget(title_label)
 
         header_layout.addStretch()
 
+        self.pill_epm = QLabel("● EPM · 等待连接")
+        self.pill_epm.setObjectName("header_status_label")
+        header_layout.addWidget(self.pill_epm)
+
+        self.btn_theme_toggle = TransparentToolButton(FluentIcon.CONSTRACT, self.header_bar)
+        self.btn_theme_toggle.setFixedSize(32, 28)
+        self.btn_theme_toggle.setToolTip("切换 PRTS 深色 / 莱茵浅色主题")
+        self.btn_theme_toggle.clicked.connect(self._toggle_design_theme)
+        header_layout.addWidget(self.btn_theme_toggle)
+
         control_layout = QHBoxLayout()
-        control_layout.setSpacing(5)
+        control_layout.setSpacing(SPACE_XS)
 
-        # 窗口控制按钮 — 文本 PushButton，始终在主题色 header 上
-        _ctrl_btn_qss = ("PushButton { background-color: transparent; color: white; "
-                         "border: none; border-radius: 18px; font-size: 20px; font-weight: bold; "
-                         "padding: 0; margin: 0; } "
-                         "PushButton:hover { background-color: rgba(255, 255, 255, 76); } "
-                         "PushButton:pressed { background-color: rgba(255, 255, 255, 102); }")
-        _max_btn_qss = ("PushButton { background-color: transparent; color: white; "
-                        "border: none; border-radius: 18px; font-size: 16px; font-weight: bold; "
-                        "padding: 0; margin: 0; } "
-                        "PushButton:hover { background-color: rgba(255, 255, 255, 76); } "
-                        "PushButton:pressed { background-color: rgba(255, 255, 255, 102); }")
-        _close_btn_qss = ("PushButton { background-color: transparent; color: white; "
-                          "border: none; border-radius: 18px; font-size: 20px; font-weight: bold; "
-                          "padding: 0; margin: 0; } "
-                          "PushButton:hover { background-color: rgba(255, 0, 0, 102); } "
-                          "PushButton:pressed { background-color: rgba(255, 0, 0, 128); }")
-
-        self.btn_minimize = PushButton("−")
-        self.btn_minimize.setFixedSize(36, 36)
-        setCustomStyleSheet(self.btn_minimize, _ctrl_btn_qss, _ctrl_btn_qss)
+        self.btn_minimize = QPushButton("—", self.header_bar)
+        self.btn_minimize.setProperty("class", "win-ctrl-btn")
+        self.btn_minimize.setFixedSize(34, 28)
         self.btn_minimize.clicked.connect(self.showMinimized)
         control_layout.addWidget(self.btn_minimize)
 
-        self.btn_maximize = PushButton("□")
-        self.btn_maximize.setFixedSize(36, 36)
-        setCustomStyleSheet(self.btn_maximize, _max_btn_qss, _max_btn_qss)
+        self.btn_maximize = QPushButton("□", self.header_bar)
+        self.btn_maximize.setProperty("class", "win-ctrl-btn")
+        self.btn_maximize.setFixedSize(34, 28)
         self.btn_maximize.clicked.connect(self._on_maximize)
         control_layout.addWidget(self.btn_maximize)
 
-        self.btn_close = PushButton("×")
-        self.btn_close.setFixedSize(36, 36)
-        setCustomStyleSheet(self.btn_close, _close_btn_qss, _close_btn_qss)
+        self.btn_close = QPushButton("×", self.header_bar)
+        self.btn_close.setProperty("class", "win-close-btn")
+        self.btn_close.setFixedSize(34, 28)
         self.btn_close.clicked.connect(self.close)
         control_layout.addWidget(self.btn_close)
 
@@ -301,220 +302,212 @@ class MainWindow(QMainWindow):
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(0)
 
-        # === 左侧: 侧边栏导航 ===
+        # === 左侧: 208px Fluent 2 导航栏（真实 FluentIcon）===
         self.sidebar = QWidget()
         self.sidebar.setObjectName("sidebar")
+        self.sidebar.setFixedWidth(208)
         sidebar_layout = QVBoxLayout(self.sidebar)
-        sidebar_layout.setContentsMargins(0, 0, 0, 0)
-        sidebar_layout.setSpacing(0)
-        sidebar_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        sidebar_layout.setContentsMargins(SPACE_SM, SPACE_MD, SPACE_SM, SPACE_MD)
+        sidebar_layout.setSpacing(SPACE_XS)
 
-        self.btn_firmware = ToolButton(FluentIcon.ROBOT, self.sidebar)
-        self.btn_firmware.setCheckable(True)
-        self.btn_firmware.setToolTip("固件烧录")
-        self.btn_firmware.setFixedSize(50, 50)
+        sec_dev = QLabel("设备")
+        sec_dev.setProperty("class", "nav-section")
+        sidebar_layout.addWidget(sec_dev)
 
-        self.btn_material = ToolButton(FluentIcon.PALETTE, self.sidebar)
-        self.btn_material.setCheckable(True)
-        self.btn_material.setChecked(True)
-        self.btn_material.setToolTip("素材制作")
-        self.btn_material.setFixedSize(50, 50)
+        from PyQt6.QtCore import QSize
 
-        self.btn_forum = ToolButton(FluentIcon.PEOPLE if hasattr(
-            FluentIcon, 'PEOPLE') else FluentIcon.CHAT, self.sidebar)
-        self.btn_forum.setCheckable(True)
-        self.btn_forum.setToolTip("素材论坛")
-        self.btn_forum.setFixedSize(50, 50)
+        def _make_nav_btn(icon: FluentIcon, text: str, checked: bool = False) -> QPushButton:
+            b = QPushButton(f"  {text}", self.sidebar)
+            b.setIcon(icon.icon())
+            b.setIconSize(QSize(16, 16))
+            b.setCheckable(True)
+            b.setChecked(checked)
+            b.setProperty("class", "nav-btn")
+            b.setFixedHeight(CTRL_H_LG)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b._fluent_icon = icon
+            return b
 
-        self.btn_about = ToolButton(FluentIcon.INFO, self.sidebar)
-        self.btn_about.setCheckable(True)
-        self.btn_about.setToolTip("项目介绍")
-        self.btn_about.setFixedSize(50, 50)
+        self.btn_hub = _make_nav_btn(FluentIcon.HOME, "设备中心", checked=True)
+        self.btn_store = _make_nav_btn(FluentIcon.APPLICATION, "资源与文件")
+        self.btn_firmware = _make_nav_btn(FluentIcon.DOWNLOAD, "固件与刷机")
+        sidebar_layout.addWidget(self.btn_hub)
+        sidebar_layout.addWidget(self.btn_store)
+        sidebar_layout.addWidget(self.btn_firmware)
 
-        self.btn_remote = ToolButton(FluentIcon.WIFI, self.sidebar)
-        self.btn_remote.setCheckable(True)
-        self.btn_remote.setToolTip("远程管理")
-        self.btn_remote.setFixedSize(50, 50)
+        sec_creator = QLabel("创作与系统")
+        sec_creator.setProperty("class", "nav-section")
+        sidebar_layout.addWidget(sec_creator)
 
-        self.btn_usbControl = ToolButton(FluentIcon.IOT, self.sidebar)
-        self.btn_usbControl.setCheckable(True)
-        self.btn_usbControl.setToolTip("远程管理")
-        self.btn_usbControl.setFixedSize(50, 50)
+        self.btn_material = _make_nav_btn(FluentIcon.VIDEO, "素材工坊")
+        self.btn_settings = _make_nav_btn(FluentIcon.SETTING, "系统设置")
+        sidebar_layout.addWidget(self.btn_material)
+        sidebar_layout.addWidget(self.btn_settings)
 
-        buttons_container = QWidget()
-        buttons_layout = QVBoxLayout(buttons_container)
-        buttons_layout.setContentsMargins(0, 20, 0, 0)
-        buttons_layout.setSpacing(15)
-        buttons_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        buttons_layout.addWidget(self.btn_firmware)
-        buttons_layout.addWidget(self.btn_material)
-        buttons_layout.addWidget(self.btn_forum)
-        buttons_layout.addWidget(self.btn_about)
-        buttons_layout.addWidget(self.btn_remote)
-        buttons_layout.addWidget(self.btn_usbControl)
-
-        sidebar_layout.addWidget(buttons_container)
         sidebar_layout.addStretch()
 
-        self.btn_settings = ToolButton(FluentIcon.SETTING, self.sidebar)
-        self.btn_settings.setCheckable(True)
-        self.btn_settings.setToolTip("设置")
-        self.btn_settings.setFixedSize(50, 50)
-        sidebar_layout.addWidget(
-            self.btn_settings,
-            alignment=Qt.AlignmentFlag.AlignCenter)
-        sidebar_layout.addSpacing(20)
+        self.lbl_sidecar_state = QLabel("● Sidecar 就绪")
+        self.lbl_sidecar_state.setObjectName("sidebar_sidecar_dot")
+        sidebar_layout.addWidget(self.lbl_sidecar_state)
 
-        self.sidebar.setFixedWidth(80)
+        self._nav_buttons = [
+            self.btn_hub,
+            self.btn_store,
+            self.btn_firmware,
+            self.btn_material,
+            self.btn_settings,
+        ]
         content_layout.addWidget(self.sidebar)
 
-        # === 右侧: 内容区域 ===
+        # === 右侧: QStackedWidget 内容区域 ===
         self.content_stack = QWidget()
         self.content_stack.setObjectName("content_stack")
         self.content_layout = QVBoxLayout(self.content_stack)
         self.content_layout.setContentsMargins(0, 0, 0, 0)
         self.content_layout.setSpacing(0)
 
+        self.page_stack = QStackedWidget()
+        self.content_layout.addWidget(self.page_stack, 1)
+
+        # 全局非阻塞 Toast 浮层
+        self._toast = ToastBanner(self)
+
+        self._device_hub_page = DeviceHubPage(self._sidecar, parent=self)
+        self._device_hub_page.theme_toggle_requested.connect(self._toggle_design_theme)
+        self._device_hub_page.status_updated.connect(self._on_sidecar_status_updated)
+        self._device_hub_page.toast_requested.connect(self._toast.show_toast)
+
+        self._store_files_page = StoreFilesPage(self._sidecar, parent=self)
+        self._store_files_page.open_in_studio_requested.connect(self._on_import_store_operator_to_studio)
+        self._store_files_page.toast_requested.connect(self._toast.show_toast)
+
+        self._firmware_flash_page = FirmwareFlashPage(self._sidecar, parent=self)
+        self._firmware_flash_page.toast_requested.connect(self._toast.show_toast)
+
+        self._settings_page = SettingsPage(self._sidecar, self._dlc_manager, parent=self)
+        self._settings_page.theme_changed.connect(self._apply_design_theme)
+        self._settings_page.setting_changed.connect(self._on_setting_changed)
+        self._settings_page.check_update_requested.connect(self._on_check_update)
+        self._settings_page.show_shortcuts_requested.connect(self._on_shortcuts)
+        self._settings_page.clear_rife_cache_requested.connect(self._on_clear_rife_cache)
+        self._settings_page.clear_thumb_cache_requested.connect(self._store_files_page.clear_thumb_cache)
+        self._settings_page.toast_requested.connect(self._toast.show_toast)
+
+        self.page_stack.addWidget(self._device_hub_page)     # 0: 01 设备中心
+        self.page_stack.addWidget(self._store_files_page)    # 1: 02 资源与文件
+        self.page_stack.addWidget(self._firmware_flash_page) # 2: 03 固件与刷机
+
+        self._studio_container = QWidget()
+        studio_lay = QVBoxLayout(self._studio_container)
+        studio_lay.setContentsMargins(0, 0, 0, 0)
+        studio_lay.setSpacing(0)
+
+        # === 04 素材工坊统一页头（与 01/02/03/05 100% 一致）===
+        self._studio_header = QWidget()
+        self._studio_header.setProperty("class", "page-header")
+        self._studio_header.setFixedHeight(64)
+        sh_lay = QHBoxLayout(self._studio_header)
+        sh_lay.setContentsMargins(SPACE_XXL, 0, SPACE_XXL, 0)
+        sh_lay.setSpacing(SPACE_SM)
+
+        st_title_col = QVBoxLayout()
+        st_title_col.setContentsMargins(0, 0, 0, 0)
+        st_title_col.setSpacing(2)
+        st_title_col.addWidget(TitleLabel("素材工坊"))
+        st_title_col.addWidget(CaptionLabel("视频裁剪与预览 · 过渡参数 · 一键导出直推通行证"))
+        sh_lay.addLayout(st_title_col)
+        sh_lay.addStretch()
+
+        self.btn_studio_new = PushButton(FluentIcon.DOCUMENT, "新建")
+        self.btn_studio_new.clicked.connect(self._on_new_project)
+        self.btn_studio_open = PushButton(FluentIcon.FOLDER, "打开")
+        self.btn_studio_open.clicked.connect(self._on_open_project)
+        self.btn_studio_save = PushButton(FluentIcon.SAVE, "保存")
+        self.btn_studio_save.clicked.connect(self._on_save_project)
+        self.btn_studio_export = PushButton(FluentIcon.DOWNLOAD, "导出素材包")
+        self.btn_studio_export.clicked.connect(self._on_export)
+        self.btn_studio_push = PrimaryPushButton(FluentIcon.CLOUD, "导出并直推通行证")
+        self.btn_studio_push.clicked.connect(self._on_remote_upload)
+        for _sb in (
+            self.btn_studio_new,
+            self.btn_studio_open,
+            self.btn_studio_save,
+            self.btn_studio_export,
+            self.btn_studio_push,
+        ):
+            sh_lay.addWidget(_sb)
+        studio_lay.addWidget(self._studio_header)
+
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        studio_lay.addWidget(self.splitter, 1)
+        self.page_stack.addWidget(self._studio_container)    # 3: 04 素材工坊
+        self.page_stack.addWidget(self._settings_page)       # 4: 05 系统设置
 
         # === 左侧: 统一配置面板 ===
         self.config_container = QWidget()
+        self.config_container.setObjectName("studio_config_container")
         self.config_layout = QVBoxLayout(self.config_container)
+        self.config_layout.setContentsMargins(SPACE_MD, SPACE_SM, SPACE_SM, SPACE_SM)
+        self.config_layout.setSpacing(SPACE_SM)
 
-        from qfluentwidgets import (
-            DropDownPushButton, RoundMenu, Action
-        )
+        # 保留 menu_action_undo / menu_action_redo 兼容状态同步，并以紧凑撤销/重做工具行占位 index 0
+        self.menu_action_undo = QAction("撤销", self)
+        self.menu_action_undo.setEnabled(False)
+        self.menu_action_undo.triggered.connect(self._on_undo)
+        self.menu_action_redo = QAction("重做", self)
+        self.menu_action_redo.setEnabled(False)
+        self.menu_action_redo.triggered.connect(self._on_redo)
 
         toolbar_layout = QHBoxLayout()
-        toolbar_layout.setContentsMargins(10, 10, 10, 4)
-        toolbar_layout.setSpacing(8)
-
-        self.btn_operations = DropDownPushButton(FluentIcon.MENU, "操作")
-        self.btn_operations.setFixedHeight(34)
-
-        operations_menu = RoundMenu(parent=self)
-        # Ensure the menu is wide enough so long shortcut labels aren't truncated
-        operations_menu.setFixedWidth(500)
-
-        operations_menu.addAction(
-            Action(
-                FluentIcon.DOCUMENT,
-                "新建项目",
-                shortcut="Ctrl+N",
-                triggered=self._on_new_project
-            )
-        )
-        operations_menu.addAction(
-            Action(
-                FluentIcon.FOLDER,
-                "打开项目",
-                shortcut="Ctrl+O",
-                triggered=self._on_open_project
-            )
-        )
-        operations_menu.addAction(
-            Action(
-                FluentIcon.SAVE,
-                "保存",
-                shortcut="Ctrl+S",
-                triggered=self._on_save_project
-            )
-        )
-        operations_menu.addAction(
-            Action(
-                FluentIcon.SAVE_AS,
-                "另存为",
-                shortcut="Ctrl+Shift+S",
-                triggered=self._on_save_as
-            )
-        )
-
-        operations_menu.addSeparator()
-
-        self.menu_action_undo = Action(
-            FluentIcon.RETURN,
-            "撤销",
-            shortcut="Ctrl+Z",
-            triggered=self._on_undo
-        )
-        self.menu_action_undo.setEnabled(False)
-        operations_menu.addAction(self.menu_action_undo)
-
-        self.menu_action_redo = Action(
-            FluentIcon.RIGHT_ARROW,
-            "重做",
-            shortcut="Ctrl+Shift+Z",
-            triggered=self._on_redo
-        )
-        self.menu_action_redo.setEnabled(False)
-        operations_menu.addAction(self.menu_action_redo)
-        operations_menu.addSeparator()
-
-        operations_menu.addAction(
-            Action(
-                FluentIcon.DELETE,
-                "清除补帧缓存",
-                triggered=self._on_clear_rife_cache,
-            )
-        )
-        operations_menu.addSeparator()
-
-        operations_menu.addAction(
-            Action(
-                FluentIcon.HELP,
-                "快捷键帮助",
-                shortcut="F1",
-                triggered=self._on_shortcuts
-            )
-        )
-        operations_menu.addSeparator()
-
-        operations_menu.addAction(
-            Action(
-                FluentIcon.POWER_BUTTON,
-                "退出",
-                shortcut="Ctrl+Q",
-                triggered=self.close
-            )
-        )
-        self.btn_operations.setMenu(operations_menu)
-        toolbar_layout.addWidget(self.btn_operations)
-
+        toolbar_layout.setContentsMargins(SPACE_XS, 0, SPACE_XS, 0)
+        toolbar_layout.setSpacing(SPACE_XS)
+        toolbar_layout.addWidget(CaptionLabel("工程参数"))
         toolbar_layout.addStretch()
+        self.btn_studio_undo = TransparentToolButton(FluentIcon.RETURN, self.config_container)
+        self.btn_studio_undo.setFixedSize(28, 28)
+        self.btn_studio_undo.setToolTip("撤销 (Ctrl+Z)")
+        self.btn_studio_undo.clicked.connect(self._on_undo)
+        self.btn_studio_redo = TransparentToolButton(FluentIcon.RIGHT_ARROW, self.config_container)
+        self.btn_studio_redo.setFixedSize(28, 28)
+        self.btn_studio_redo.setToolTip("重做 (Ctrl+Shift+Z)")
+        self.btn_studio_redo.clicked.connect(self._on_redo)
+        toolbar_layout.addWidget(self.btn_studio_undo)
+        toolbar_layout.addWidget(self.btn_studio_redo)
         self.config_layout.addLayout(toolbar_layout)
 
         self.advanced_config_panel = ConfigPanel()
         self.config_layout.addWidget(self.advanced_config_panel)
+
+        # 可折叠高级选项开关：默认收起 VS 自定义脚本与 JSON 实时预览，保持主编辑区清爽高密度
+        self.btn_toggle_advanced = PushButton(
+            FluentIcon.DEVELOPER_TOOLS,
+            "▸ 高级选项（VS 自定义脚本 / JSON 实时预览）",
+        )
+        self.btn_toggle_advanced.setCheckable(True)
+        self.btn_toggle_advanced.setChecked(False)
+        self.btn_toggle_advanced.setFixedHeight(CTRL_H_MD)
+        self.btn_toggle_advanced.clicked.connect(self._on_toggle_studio_advanced)
+        self.config_layout.addWidget(self.btn_toggle_advanced)
+
         self.vs_script_panel = VSScriptPanel()
+        self.vs_script_panel.setVisible(False)
         self.config_layout.addWidget(self.vs_script_panel)
         self.advanced_config_panel.setVisible(True)
 
         self.splitter.addWidget(self.config_container)
 
-        # === 中间: 视频预览标签页 + 时间轴（深色预览区，剪映风格）===
+        # === 中间: 视频预览标签页 + 时间轴（继承 DESIGN.md 双主题容器 Token）===
         self.preview_container = QWidget()
         preview_container = self.preview_container
         preview_container.setObjectName("preview_container")
-        setCustomStyleSheet(
-            preview_container,
-            "QWidget#preview_container { background-color: #1a1a1a; border-radius: 8px; }",
-            "QWidget#preview_container { background-color: #0a0a0a; border-radius: 8px; }"
-        )
         preview_layout = QVBoxLayout(preview_container)
-        preview_layout.setContentsMargins(5, 5, 5, 5)
-        preview_layout.setSpacing(5)
+        preview_layout.setContentsMargins(SPACE_SM, SPACE_SM, SPACE_SM, SPACE_SM)
+        preview_layout.setSpacing(SPACE_SM)
 
         self.preview_tabs = TabWidget()
         self.preview_tabs.setTabsClosable(False)  # 禁用关闭按钮
         self.preview_tabs.setMovable(False)  # 禁用标签移动
         self.preview_tabs.tabBar.setAddButtonVisible(False)
-        # 标签页文字在深色预览背景上需要浅色
-        setCustomStyleSheet(
-            self.preview_tabs,
-            "TabWidget > QTabBar::tab { color: #ccc; } TabWidget > QTabBar::tab:selected { color: #fff; }",
-            "TabWidget > QTabBar::tab { color: #aaa; } TabWidget > QTabBar::tab:selected { color: #eee; }"
-        )
         self.video_preview = VideoPreviewWidget()  # 循环视频预览
         self.intro_preview = VideoPreviewWidget()  # 入场视频预览
         self.transition_preview = TransitionPreviewWidget()  # 过渡图片预览
@@ -546,16 +539,17 @@ class MainWindow(QMainWindow):
 
         self.splitter.addWidget(preview_container)
 
-        # === 右侧: JSON预览 ===
+        # === 右侧: JSON 实时预览（默认收纳，点击高级选项展开）===
         self.json_preview = JsonPreviewWidget()
+        self.json_preview.setVisible(False)
         self.splitter.addWidget(self.json_preview)
 
-        self.splitter.setSizes([350, 800, 300])
+        self.splitter.setSizes([360, 860, 0])
         self.splitter.setStretchFactor(0, 1)   # 左侧允许少量伸缩
         self.splitter.setStretchFactor(1, 20)  # 中间优先伸缩，权重更大
         self.splitter.setStretchFactor(2, 1)   # 右侧允许少量伸缩
 
-        self.content_layout.addWidget(self.splitter)
+        self._apply_design_theme(self._active_theme_id)
         content_layout.addWidget(self.content_stack)
 
         main_layout.addWidget(content_container)
@@ -715,13 +709,17 @@ class MainWindow(QMainWindow):
         self.video_preview.crop_edit_committed.connect(
             lambda: self._on_crop_edit_committed(self.video_preview))
 
+        self.btn_hub.clicked.connect(self._on_sidebar_hub)
+        self.btn_store.clicked.connect(self._on_sidebar_store)
         self.btn_firmware.clicked.connect(self._on_sidebar_firmware)
         self.btn_material.clicked.connect(self._on_sidebar_material)
-        self.btn_forum.clicked.connect(self._on_sidebar_forum)
-        self.btn_about.clicked.connect(self._on_sidebar_about)
-        self.btn_remote.clicked.connect(self._on_sidebar_remote)
-        self.btn_usbControl.clicked.connect(self._on_sidebar_usbControl)
         self.btn_settings.clicked.connect(self._on_sidebar_settings)
+        self._studio_push_done.connect(self._on_studio_push_done)
+        self._store_op_import_done.connect(self._on_store_op_import_done)
+
+        # 启动后异步拉起 Go Sidecar（离屏单测环境下跳过实际子进程拉起）
+        if os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            QTimer.singleShot(250, self._boot_sidecar_async)
 
         self.intro_preview.video_loaded.connect(self._on_intro_video_loaded)
         self.intro_preview.frame_changed.connect(self._on_intro_frame_changed)
@@ -752,22 +750,13 @@ class MainWindow(QMainWindow):
         qconfig.themeChanged.connect(self._on_system_theme_changed)
 
     def _on_system_theme_changed(self):
-        """系统亮/暗主题切换时，刷新窗口背景和自定义样式"""
-        self._bg_color = self._dark_bg_color if isDarkTheme() else self._light_bg_color
-
-        # 重新应用当前主题色到自定义控件（header_bar、sidebar 等）
-        settings = self._read_user_settings()
-        theme_color = settings.get('theme_color', '#ff6b8b')
-        self._apply_theme_color(theme_color)
-
-        # 如果当前有背景图片，重新应用图片模式样式（content_bg 等值依赖 isDarkTheme）
-        if self._bg_pixmap is not None:
-            self._apply_image_mode_styles()
-
+        """系统亮/暗主题切换时，刷新窗口背景色"""
+        pal = get_palette(self._active_theme_id)
+        self._bg_color = pal.bg
         self.update()
 
     def _on_remote_upload(self):
-        """Export and upload through EPass RNDIS HTTP."""
+        """导出素材包并通过 Go Sidecar EPM 后台异步直推至电子通行证。"""
         try:
             result = self._on_export()
             if not result:
@@ -775,56 +764,38 @@ class MainWindow(QMainWindow):
             export_dialog, dir_path = result
 
             if not getattr(export_dialog, 'was_successful', False):
-                logger.warning("Export failed, cancelling RNDIS HTTP upload")
+                logger.warning("导出未成功，取消直推通行证")
                 return
 
-            if not os.path.exists(dir_path):
-                logger.warning("Export directory does not exist: %s", dir_path)
+            if not os.path.isdir(dir_path):
+                logger.warning("导出目录不存在: %s", dir_path)
+                self._toast.show_toast("导出目录不存在，无法直推", "error")
                 return
 
-            settings = self._read_user_settings()
-            enable_restart = settings.get(
-                'remote_auto_restart_program',
-                settings.get('ssh_auto_restart_program', True),
-            )
+            if not self._sidecar.is_running:
+                self._toast.show_toast("Go Sidecar 未运行，请先连接设备后重试", "warning")
+                return
 
-            from core.rndis_device_service import DEFAULT_BASE_URL
-            from gui.dialogs.remote_upload_progress_dialog import (
-                RemoteUploadProgressDialog,
-            )
-            from gui.workers.rndis_http_workers import HttpUploadAssetWorker
+            self._toast.show_toast("正在通过 EPM 将导出素材直推至通行证...", "info")
+            self.status_bar.showMessage("正在直推素材至通行证...")
 
-            self._remote_upload_worker = HttpUploadAssetWorker(
-                DEFAULT_BASE_URL, dir_path, enable_restart, parent=self
-            )
-            self._remote_upload_dialog = RemoteUploadProgressDialog(self)
+            def _push_worker():
+                try:
+                    res = self._sidecar.push_operator_directory(dir_path)
+                    cnt = int(res.get("files") or 0)
+                    remote = str(res.get("remote_dir") or "1:/assets")
+                    self._studio_push_done.emit(
+                        f"已直推 {cnt} 个文件至 {remote} 并触发通行证刷新", "success"
+                    )
+                except Exception as exc:
+                    self._studio_push_done.emit(f"直推通行证失败: {exc}", "error")
 
-            self._remote_upload_worker.progress_updated.connect(
-                self._remote_upload_dialog.update_progress
-            )
-            self._remote_upload_worker.upload_completed.connect(
-                lambda msg: self._on_remote_upload_completed(True, msg)
-            )
-            self._remote_upload_worker.upload_failed.connect(
-                lambda msg: self._on_remote_upload_completed(False, msg)
-            )
-            self._remote_upload_dialog.cancel_requested.connect(
-                self._remote_upload_worker.cancel
-            )
-
-            self._remote_upload_worker.start()
-
-            self._remote_upload_dialog.exec()
-
-            # 如果用户取消了对话框，让后台线程尽快结束
-            if self._remote_upload_worker.isRunning():
-                self._remote_upload_worker.cancel()
-                self._remote_upload_worker.wait(2000)
-
+            threading.Thread(
+                target=_push_worker, name="StudioPushOperator", daemon=True
+            ).start()
         except Exception as e:
-            logger.exception("RNDIS HTTP upload failed")
-            return
-        return
+            logger.exception("导出并直推通行证失败")
+            self._toast.show_toast(f"直推异常: {e}", "error")
 
     def _load_settings(self):
         """加载设置"""
@@ -876,201 +847,19 @@ class MainWindow(QMainWindow):
             return {}
 
     def _load_settings_to_page(self):
-        """将 user_settings.json 的值加载到设置页面"""
+        """将 user_settings.json 的值同步到轻量设置页面"""
         try:
             settings = self._read_user_settings()
-            self._settings_page.load_settings(settings)
+            if hasattr(self, "_settings_page"):
+                self._settings_page.sync_from_settings(settings)
         except Exception as e:
             logger.error(f"加载设置到页面失败: {e}")
 
     def _check_first_run(self):
-        """检查是否首次运行"""
+        """首次运行标记（v3.0 移除阻塞式欢迎弹窗，保留钩子兼容单测）"""
         settings = QSettings("ArknightsPassMaker", "MainWindow")
         if not settings.value("first_run_completed", False, type=bool):
-            show_welcome = True
-            try:
-                import json
-                config_dir = os.path.join(self._app_dir, "config")
-                config_file = os.path.join(config_dir, "user_settings.json")
-                if os.path.exists(config_file):
-                    with open(config_file, "r", encoding="utf-8") as f:
-                        user_settings = json.load(f)
-                        show_welcome = user_settings.get(
-                            'show_welcome_dialog', True)
-            except Exception:
-                pass
-
-            if show_welcome:
-                self._show_splash_announcement()
-                settings.setValue("first_run_completed", True)
-        else:
-            # 每次启动都显示开屏公告（可选择不再显示）
-            self._show_splash_announcement()
-
-    def _show_splash_announcement(self):
-        """显示开屏公告"""
-        settings = QSettings("ArknightsPassMaker", "MainWindow")
-        if not settings.value("show_announcement", True, type=bool):
-            return
-
-        from PyQt6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QTextBrowser, QCheckBox
-        from PyQt6.QtCore import Qt
-        from PyQt6.QtGui import QIcon
-
-        dialog = QDialog(self)
-        dialog.setWindowTitle("软件使用指南")
-        dialog.setMinimumSize(800, 600)
-        dialog.setWindowIcon(
-            QIcon(
-                os.path.join(
-                    self._app_dir,
-                    'resources',
-                    'icons',
-                    'favicon.ico')))
-
-        main_layout = QVBoxLayout(dialog)
-        main_layout.setContentsMargins(20, 20, 20, 20)
-        main_layout.setSpacing(15)
-
-        title_label = QLabel("欢迎使用明日方舟通行证素材制作器 v2.0")
-        _tc = themeColor().name()
-        setCustomStyleSheet(
-            title_label,
-            f"font-size: 20px; font-weight: bold; color: {_tc}; text-align: center;",
-            f"font-size: 20px; font-weight: bold; color: {_tc}; text-align: center;"
-        )
-        main_layout.addWidget(title_label)
-
-        content_browser = QTextBrowser()
-        setCustomStyleSheet(
-            content_browser,
-            "font-size: 14px; line-height: 1.5;",
-            "font-size: 14px; line-height: 1.5;"
-        )
-
-        announcement_content = """
-        <h2>软件使用指南</h2>
-
-        <h3>一、软件简介</h3>
-        <p>明日方舟通行证素材制作器是一款专门用于创建和编辑明日方舟电子通行证素材的工具，支持视频、图片等多种素材类型的处理和导出。</p>
-
-        <h3>二、主要模块</h3>
-
-        <h4>1. 固件烧录</h4>
-        <p>用于为迷你Linux手持开发板烧录固件，支持FEL模式和DFU模式。</p>
-        <ul>
-            <li><strong>自动检测设备</strong>：软件会自动检测连接的设备类型</li>
-            <li><strong>多版本选择</strong>：可选择不同版本的固件进行烧录</li>
-            <li><strong>驱动安装</strong>：内置驱动安装功能，确保设备正常识别</li>
-        </ul>
-
-        <h4>2. 素材制作</h4>
-        <p>软件的核心功能，用于创建和编辑通行证素材。</p>
-        <ul>
-            <li><strong>统一配置</strong>：完整的素材与参数配置界面</li>
-            <li><strong>视频预览</strong>：实时预览视频效果</li>
-            <li><strong>过渡效果</strong>：支持自定义过渡图片</li>
-            <li><strong>时间轴编辑</strong>：精确控制视频片段</li>
-            <li><strong>JSON预览</strong>：实时查看生成的配置文件</li>
-        </ul>
-
-        <h4>3. 素材论坛</h4>
-        <p>内置素材论坛客户端，提供完整的素材浏览和管理功能。</p>
-        <ul>
-            <li><strong>素材浏览</strong>：搜索、筛选和排序素材资源</li>
-            <li><strong>下载管理</strong>：多任务下载，支持暂停和续传</li>
-            <li><strong>素材库</strong>：管理已下载的素材文件</li>
-            <li><strong>USB 传输</strong>：直接将素材传输到设备</li>
-        </ul>
-
-        <h4>4. 项目介绍</h4>
-        <p>查看项目的详细介绍和最新动态。</p>
-        <ul>
-            <li><strong>官方网站</strong>：直接访问项目官网获取最新信息</li>
-            <li><strong>项目特性</strong>：了解开发板的主要功能和规格</li>
-        </ul>
-
-        <h4>5. 设置</h4>
-        <p>自定义软件的各项设置。</p>
-        <ul>
-            <li><strong>主题设置</strong>：可选择默认主题或自定义主题图片</li>
-            <li><strong>界面设置</strong>：调整字体大小、界面缩放等</li>
-            <li><strong>视频设置</strong>：设置硬件加速</li>
-            <li><strong>导出设置</strong>：调整导出线程数</li>
-            <li><strong>网络设置</strong>：配置GitHub加速等网络选项</li>
-        </ul>
-
-        <h3>三、使用流程</h3>
-        <ol>
-            <li><strong>准备素材</strong>：收集需要的视频、图片等素材文件</li>
-            <li><strong>创建项目</strong>：点击"文件"菜单选择"新建项目"</li>
-            <li><strong>编辑素材</strong>：在素材制作模块中调整各项参数</li>
-            <li><strong>预览效果</strong>：使用预览功能查看效果</li>
-            <li><strong>导出素材</strong>：点击"导出"按钮生成最终素材</li>
-            <li><strong>烧录固件</strong>：使用固件烧录模块将素材烧录到设备</li>
-        </ol>
-
-        <h3>四、注意事项</h3>
-        <ul>
-            <li>确保使用兼容的视频格式（建议使用MP4格式）</li>
-            <li>视频分辨率建议与设备屏幕分辨率匹配（360×640）</li>
-            <li>使用高质量素材以获得最佳显示效果</li>
-            <li>定期检查更新以获取最新功能和 bug 修复</li>
-            <li>如遇到问题，请参考帮助文档或联系开发者</li>
-        </ul>
-
-        <h3>五、快捷键</h3>
-        <ul>
-            <li><strong>Ctrl+N</strong>：新建项目</li>
-            <li><strong>Ctrl+O</strong>：打开项目</li>
-            <li><strong>Ctrl+S</strong>：保存项目</li>
-            <li><strong>F1</strong>：查看快捷键帮助</li>
-        </ul>
-
-        <h3>六、常见问题</h3>
-        <h4>Q: 软件启动时提示缺少模块？</h4>
-        <p>A: 请确保已安装所有必要的依赖包，可使用 pip 安装缺少的模块。</p>
-
-        <h4>Q: 固件烧录失败？</h4>
-        <p>A: 请检查设备连接是否正常，驱动是否安装正确，尝试更换USB端口或线缆。</p>
-
-        <h4>Q: 导出的素材在设备上显示异常？</h4>
-        <p>A: 请检查素材格式是否正确，分辨率是否匹配设备屏幕。</p>
-
-        <h3>七、联系我们</h3>
-        <p>如果您在使用过程中遇到任何问题，或有任何建议和反馈，欢迎联系我们。</p>
-        <p>项目地址：<a href="https://github.com/Rafael-ban/neo-assetmake-next">https://github.com/Rafael-ban/neo-assetmake-next</a></p>
-        <p>官方网站：<a href="https://ep.iccmc.cc">https://ep.iccmc.cc</a></p>
-
-        <p style="text-align: center; color: #666; margin-top: 30px;">
-            祝您使用愉快！
-        </p>
-        """
-
-        content_browser.setHtml(announcement_content)
-        main_layout.addWidget(content_browser)
-
-        bottom_layout = QHBoxLayout()
-
-        self.show_announcement_check = QCheckBox("下次启动时不再显示")
-        bottom_layout.addWidget(self.show_announcement_check)
-
-        button_layout = QHBoxLayout()
-        button_layout.addStretch()
-
-        ok_button = PrimaryPushButton("我知道了")
-        ok_button.clicked.connect(dialog.accept)
-
-        button_layout.addWidget(ok_button)
-        bottom_layout.addLayout(button_layout)
-
-        main_layout.addLayout(bottom_layout)
-
-        dialog.exec()
-
-        if self.show_announcement_check.isChecked():
-            settings = QSettings("ArknightsPassMaker", "MainWindow")
-            settings.setValue("show_announcement", False)
+            settings.setValue("first_run_completed", True)
 
     def _on_autosave_saved(self, backup_path: str):
         """Write a crash-recovery pointer for each autosave so it can be found later."""
@@ -1616,6 +1405,7 @@ class MainWindow(QMainWindow):
             try:
                 aux_images.extend(self._collect_arknights_custom_images())
                 aux_images.extend(self._collect_image_overlay())
+                aux_images.extend(self._collect_profile_overlay_images())
                 aux_images.extend(self._collect_transition_images())
             except Exception as e:
                 logger.error(f"处理自定义图片失败: {e}")
@@ -1977,20 +1767,8 @@ class MainWindow(QMainWindow):
             show_error(e, "启动模拟器", self)
 
     def _on_flasher(self):
-        """启动固件烧录工具"""
-        if sys.platform != 'win32':
-            QMessageBox.warning(self, "不支持", "烧录工具目前仅支持 Windows")
-            return
-
-        try:
-            from gui.dialogs.flasher_dialog import FlasherDialog
-            dialog = FlasherDialog(self)
-            dialog.exec()
-            self.status_bar.showMessage("烧录工具已启动")
-            logger.info("固件烧录对话框已启动")
-        except Exception as e:
-            logger.error(f"启动烧录工具失败: {e}")
-            show_error(e, "启动烧录工具", self)
+        """切换到 03 固件与刷机页面（Go Sidecar 原生实现）"""
+        self._on_sidebar_firmware()
 
     def _on_about(self):
         """关于"""
@@ -2307,386 +2085,132 @@ class MainWindow(QMainWindow):
             p.play()
         self._videos_were_playing = []
 
-    def _on_sidebar_firmware(self):
-        """侧边栏：固件烧录"""
-        self.btn_firmware.setChecked(True)
-        self.btn_material.setChecked(False)
-        self.btn_forum.setChecked(False)
-        self.btn_about.setChecked(False)
-        self.btn_remote.setChecked(False)
-        self.btn_usbControl.setChecked(True)
-        self.btn_usbControl.setChecked(False)
-        self.btn_settings.setChecked(False)
+    def _boot_sidecar_async(self):
+        if self._sidecar.start(timeout_s=8.0):
+            port = self._sidecar.base_url.rsplit(":", 1)[-1]
+            self.lbl_sidecar_state.setText(f"● Sidecar :{port}")
+            # Sidecar (--serve-only) 启动时自身已执行首次探测，直接开启状态轮询避免重复日志
+            self._device_hub_page.start_polling()
+        else:
+            self.lbl_sidecar_state.setText("○ Sidecar 离线")
+            self._device_hub_page.refresh_status()
 
+    def _on_sidecar_status_updated(self, st: SidecarStatus):
+        if st.epm_connected:
+            dev_cnt = len(st.epm_devices)
+            serial = st.epm_serial or "已连接"
+            if dev_cnt > 1:
+                self.pill_epm.setText(f"● {dev_cnt} 台 EPM · {serial}")
+            else:
+                self.pill_epm.setText(f"● EPM · {serial}")
+            self.pill_epm.setProperty("state", "ok")
+        elif st.fel_connected:
+            self.pill_epm.setText("● FEL 刷机模式")
+            self.pill_epm.setProperty("state", "fel")
+        else:
+            self.pill_epm.setText("● EPM · 等待连接")
+            self.pill_epm.setProperty("state", "")
+        self.pill_epm.style().unpolish(self.pill_epm)
+        self.pill_epm.style().polish(self.pill_epm)
+        if hasattr(self, "_firmware_flash_page"):
+            self._firmware_flash_page.apply_sidecar_status(st)
+        if hasattr(self, "_store_files_page"):
+            self._store_files_page.apply_sidecar_status(st)
+
+    def _on_toggle_studio_advanced(self, checked: bool = False):
+        expanded = bool(checked)
+        self.btn_toggle_advanced.setChecked(expanded)
+        prefix = "▾" if expanded else "▸"
+        self.btn_toggle_advanced.setText(f"{prefix} 高级选项（VS 自定义脚本 / JSON 实时预览）")
+        if hasattr(self, "vs_script_panel"):
+            self.vs_script_panel.setVisible(expanded)
+        if hasattr(self, "json_preview"):
+            self.json_preview.setVisible(expanded)
+        if hasattr(self, "splitter"):
+            self.splitter.setSizes([360, 620, 300] if expanded else [360, 860, 0])
+
+    def _set_active_nav(self, active_btn: QPushButton):
+        for b in self._nav_buttons:
+            b.setChecked(b is active_btn)
+        if hasattr(self, "splitter"):
+            self.splitter.setVisible(active_btn is self.btn_material)
+        if hasattr(self, "_device_hub_page"):
+            self._device_hub_page.set_live_visible(active_btn is self.btn_hub)
+
+    def _toggle_design_theme(self):
+        next_tid = "rhine" if self._active_theme_id == "prts" else "prts"
+        self._apply_design_theme(next_tid)
+
+    def _apply_design_theme(self, theme_id: str):
+        pal = apply_app_theme(theme_id)
+        self._active_theme_id = pal.name
+        self._bg_color = pal.bg
+        cw = self.centralWidget()
+        if cw is not None:
+            cw.setStyleSheet(build_shell_qss(pal))
+        # 刷新侧栏 FluentIcon 深浅配色图标
+        for b in getattr(self, "_nav_buttons", ()):
+            ficon = getattr(b, "_fluent_icon", None)
+            if ficon is not None:
+                b.setIcon(ficon.icon())
+        if hasattr(self, "btn_theme_toggle"):
+            self.btn_theme_toggle.setIcon(
+                FluentIcon.BRIGHTNESS if pal.is_dark else FluentIcon.CONSTRACT
+            )
+            self.btn_theme_toggle.setToolTip(f"当前：{pal.label}（点击切换）")
+        if hasattr(self, "_settings_page"):
+            self._settings_page._sync_theme_buttons(pal.name)
+        if hasattr(self, "advanced_config_panel"):
+            st = self.advanced_config_panel.style()
+            st.unpolish(self.advanced_config_panel)
+            st.polish(self.advanced_config_panel)
+            self.advanced_config_panel.update()
+        cur_page = self.page_stack.currentWidget() if hasattr(self, "page_stack") else None
+        if cur_page is not None:
+            cur_page.update()
+        if hasattr(self, "status_bar"):
+            self.status_bar.setStyleSheet(
+                f"QStatusBar {{ background-color: {pal.titlebar}; color: {pal.muted}; "
+                f"border-top: 1px solid {pal.border}; }}"
+            )
+        self.update()
+
+    def _on_sidebar_hub(self):
+        """01 设备中心"""
+        self._set_active_nav(self.btn_hub)
         self._pause_all_videos()
+        self.page_stack.setCurrentWidget(self._device_hub_page)
+        self.status_bar.showMessage("01 设备中心 — EPM 实时预览与遥控")
 
-        self.splitter.setVisible(False)
-        if hasattr(self, '_forum_widget'):
-            self._forum_widget.setVisible(False)
-        if hasattr(self, '_settings_page'):
-            self._settings_page.setVisible(False)
-        if hasattr(self, '_about_widget'):
-            self._about_widget.setVisible(False)
-        if hasattr(self, '_remote_page'):
-            self._remote_page.setVisible(False)
-        if hasattr(self, '_usbControl_page'):
-            self._usbControl_page.setVisible(False)
+    def _on_sidebar_store(self):
+        """02 资源与文件"""
+        self._set_active_nav(self.btn_store)
+        self._pause_all_videos()
+        self.page_stack.setCurrentWidget(self._store_files_page)
+        self._store_files_page.reload_active_tab()
+        self.status_bar.showMessage("02 资源与文件 — 云端商店与设备文件")
 
-        if not hasattr(self, '_flasher_widget'):
-            from gui.dialogs.flasher_dialog import FlasherDialog
-
-            self._flasher_widget = QWidget()
-            self._flasher_widget_layout = QVBoxLayout(self._flasher_widget)
-
-            self._flasher_dialog = FlasherDialog(self)
-            self._flasher_dialog.setWindowFlags(Qt.WindowType.Widget)
-            self._flasher_widget_layout.addWidget(self._flasher_dialog)
-            self.content_layout.addWidget(self._flasher_widget)
-
-        self._flasher_widget.setVisible(True)
-        self.status_bar.showMessage("固件烧录模式")
+    def _on_sidebar_firmware(self):
+        """03 固件与刷机"""
+        self._set_active_nav(self.btn_firmware)
+        self._pause_all_videos()
+        self.page_stack.setCurrentWidget(self._firmware_flash_page)
+        self.status_bar.showMessage("03 固件与刷机 — A/B OTA 与 FEL 刷机")
 
     def _on_sidebar_material(self):
-        """侧边栏：素材制作"""
-        self.btn_firmware.setChecked(False)
-        self.btn_material.setChecked(True)
-        self.btn_forum.setChecked(False)
-        self.btn_about.setChecked(False)
-        self.btn_remote.setChecked(False)
-        self.btn_usbControl.setChecked(True)
-        self.btn_usbControl.setChecked(False)
-        self.btn_settings.setChecked(False)
-
-        if hasattr(self, '_forum_widget'):
-            self._forum_widget.setVisible(False)
-        if hasattr(self, '_settings_page'):
-            self._settings_page.setVisible(False)
-        if hasattr(self, '_about_widget'):
-            self._about_widget.setVisible(False)
-        if hasattr(self, '_flasher_widget'):
-            self._flasher_widget.setVisible(False)
-        if hasattr(self, '_remote_page'):
-            self._remote_page.setVisible(False)
-        if hasattr(self, '_usbControl_page'):
-            self._usbControl_page.setVisible(False)
-        self.splitter.setVisible(True)
-        self.status_bar.showMessage("素材制作模式")
-
+        """04 素材工坊"""
+        self._set_active_nav(self.btn_material)
+        self.page_stack.setCurrentWidget(self._studio_container)
+        self.status_bar.showMessage("04 素材工坊 — VapourSynth 渲染与编辑")
         self._resume_videos()
 
-    def _on_sidebar_forum(self):
-        """侧边栏：素材论坛"""
-        self.btn_firmware.setChecked(False)
-        self.btn_material.setChecked(False)
-        self.btn_forum.setChecked(True)
-        self.btn_about.setChecked(False)
-        self.btn_remote.setChecked(False)
-        self.btn_usbControl.setChecked(True)
-        self.btn_usbControl.setChecked(False)
-        self.btn_settings.setChecked(False)
-
-        self._pause_all_videos()
-
-        self.splitter.setVisible(False)
-        if hasattr(self, '_settings_page'):
-            self._settings_page.setVisible(False)
-        if hasattr(self, '_about_widget'):
-            self._about_widget.setVisible(False)
-        if hasattr(self, '_flasher_widget'):
-            self._flasher_widget.setVisible(False)
-        if hasattr(self, '_remote_page'):
-            self._remote_page.setVisible(False)
-        if hasattr(self, '_usbControl_page'):
-            self._usbControl_page.setVisible(False)
-        if not hasattr(self, '_forum_widget'):
-            try:
-                from gui.plugin_host import (
-                    create_material_forum_plugin,
-                )
-                self._forum_plugin_handle = create_material_forum_plugin(
-                    parent=self,
-                    context=self._create_forum_plugin_context(),
-                )
-                self._forum_widget = self._forum_plugin_handle.widget
-                self.content_layout.addWidget(self._forum_widget)
-            except ImportError as exc:
-                logger.error("素材论坛模块加载失败，缺少必要依赖", exc_info=True)
-                missing_pkg = getattr(exc, 'name', None) or str(exc)
-                QMessageBox.warning(
-                    self, "模块加载失败",
-                    f"素材论坛所需的依赖库缺失，请检查安装是否完整。\n\n"
-                    f"缺少的包: {missing_pkg}\n\n"
-                    "可能需要: httpx, keyring, platformdirs, fido2 等。")
-                self._on_sidebar_material()
-                return
-            except Exception as exc:
-                logger.error("素材论坛初始化失败: %s", exc, exc_info=True)
-                QMessageBox.warning(
-                    self, "初始化失败",
-                    f"素材论坛初始化时发生错误:\n{type(exc).__name__}: {exc}\n\n"
-                    "请查看日志文件获取详细信息。")
-                self._on_sidebar_material()
-                return
-
-        self._forum_widget.setVisible(True)
-        self.status_bar.showMessage("素材论坛模式")
-
-    def _create_forum_plugin_context(self):
-        """Create plugin context from the current user settings."""
-        from gui.plugin_host import default_plugin_context
-
-        return default_plugin_context(self._read_user_settings())
-
-    def _on_sidebar_about(self):
-        """侧边栏：项目介绍"""
-        self.btn_firmware.setChecked(False)
-        self.btn_material.setChecked(False)
-        self.btn_forum.setChecked(False)
-        self.btn_about.setChecked(True)
-        self.btn_remote.setChecked(False)
-        self.btn_usbControl.setChecked(True)
-        self.btn_usbControl.setChecked(False)
-        self.btn_settings.setChecked(False)
-
-        self._pause_all_videos()
-
-        self.splitter.setVisible(False)
-        if hasattr(self, '_forum_widget'):
-            self._forum_widget.setVisible(False)
-        if hasattr(self, '_settings_page'):
-            self._settings_page.setVisible(False)
-        if hasattr(self, '_flasher_widget'):
-            self._flasher_widget.setVisible(False)
-        if hasattr(self, '_remote_page'):
-            self._remote_page.setVisible(False)
-        if hasattr(self, '_usbControl_page'):
-            self._usbControl_page.setVisible(False)
-        if not hasattr(self, '_about_widget'):
-            self._about_widget = QWidget()
-            self._about_widget.setVisible(False)
-
-            about_layout = QVBoxLayout(self._about_widget)
-            about_layout.setContentsMargins(20, 10, 20, 10)
-            about_layout.setSpacing(15)
-
-            title_label = SubtitleLabel("项目介绍")
-            about_layout.addWidget(title_label)
-
-            # 滚动区域
-            scroll_area = ScrollArea()
-            scroll_area.setWidgetResizable(True)
-            scroll_area.enableTransparentBackground()
-
-            scroll_content = QWidget()
-            scroll_layout = QVBoxLayout(scroll_content)
-            scroll_layout.setContentsMargins(0, 0, 10, 0)
-            scroll_layout.setSpacing(12)
-
-            # 卡片 1 — 项目概述
-            card_overview = CardWidget()
-            card_overview_layout = QVBoxLayout(card_overview)
-            card_overview_layout.setContentsMargins(20, 16, 20, 16)
-            card_overview_layout.setSpacing(8)
-            card_overview_layout.addWidget(StrongBodyLabel("项目概述"))
-            card_overview_layout.addWidget(BodyLabel(
-                "一款基于 F1C200S 的迷你 Linux 手持开发板，"
-                "面向折腾与二次开发的开源硬件项目。"
-            ))
-            link_btn = HyperlinkButton("https://ep.iccmc.cc", "访问项目官网")
-            card_overview_layout.addWidget(link_btn)
-            scroll_layout.addWidget(card_overview)
-
-            # 卡片 2 — 硬件规格
-            card_hw = CardWidget()
-            card_hw_layout = QVBoxLayout(card_hw)
-            card_hw_layout.setContentsMargins(20, 16, 20, 16)
-            card_hw_layout.setSpacing(6)
-            card_hw_layout.addWidget(StrongBodyLabel("硬件规格"))
-            hw_specs = [
-                ("主控", "F1C200S (ARM926EJ-S)，默认 408MHz，可超频至 720MHz，内置 64MB RAM"),
-                ("存储", "TF 卡 / SPI Flash"),
-                ("屏幕", "3.0 英寸 360×640 竖屏，ST7701S 驱动，支持 H.264 硬件解码"),
-                ("电池", "1500mAh 锂电池，TP4056 充电管理"),
-                ("接口", "I²C、UART×2、SPI、GPIO×3、ADC"),
-            ]
-            for key, value in hw_specs:
-                row = QHBoxLayout()
-                row.setSpacing(8)
-                key_label = CaptionLabel(key)
-                key_label.setFixedWidth(40)
-                row.addWidget(key_label)
-                row.addWidget(BodyLabel(value), 1)
-                card_hw_layout.addLayout(row)
-            scroll_layout.addWidget(card_hw)
-
-            # 卡片 3 — 软件平台
-            card_sw = CardWidget()
-            card_sw_layout = QVBoxLayout(card_sw)
-            card_sw_layout.setContentsMargins(20, 16, 20, 16)
-            card_sw_layout.setSpacing(6)
-            card_sw_layout.addWidget(StrongBodyLabel("软件平台"))
-            sw_specs = [
-                ("系统", "Buildroot 构建，Linux 主线 5.4.77 内核"),
-                ("协议", "完全开源（硬件 / 软件资料）"),
-                ("版本", f"素材制作器 v{APP_VERSION_LABEL}"),
-            ]
-            for key, value in sw_specs:
-                row = QHBoxLayout()
-                row.setSpacing(8)
-                key_label = CaptionLabel(key)
-                key_label.setFixedWidth(40)
-                row.addWidget(key_label)
-                row.addWidget(BodyLabel(value), 1)
-                card_sw_layout.addLayout(row)
-            scroll_layout.addWidget(card_sw)
-
-            # 卡片 4 — 主要特性
-            card_features = CardWidget()
-            card_features_layout = QVBoxLayout(card_features)
-            card_features_layout.setContentsMargins(20, 16, 20, 16)
-            card_features_layout.setSpacing(6)
-            card_features_layout.addWidget(StrongBodyLabel("主要特性"))
-            features = [
-                "高性能主控 — ARM926EJ-S 核心，支持超频至 720MHz",
-                "高清竖屏显示 — 3.0 英寸 360×640，H.264 硬件解码",
-                "完善供电方案 — 1500mAh 锂电池 + TP4056 充电管理",
-                "丰富扩展接口 — I²C / UART / SPI / GPIO / ADC",
-                "主线 Linux 支持 — Buildroot + Linux 5.4.77 内核",
-                "完全开源 — 硬件与软件资料全部开源，欢迎社区共建",
-            ]
-            for feat in features:
-                card_features_layout.addWidget(BodyLabel(f"• {feat}"))
-            scroll_layout.addWidget(card_features)
-
-            scroll_layout.addStretch()
-            scroll_area.setWidget(scroll_content)
-            about_layout.addWidget(scroll_area)
-
-            self.content_layout.addWidget(self._about_widget)
-
-        self._about_widget.setVisible(True)
-
-        self.status_bar.showMessage("项目介绍")
-
-    def _on_sidebar_remote(self):
-        """侧边栏：远程管理"""
-        self.btn_firmware.setChecked(False)
-        self.btn_material.setChecked(False)
-        self.btn_forum.setChecked(False)
-        self.btn_about.setChecked(False)
-        self.btn_remote.setChecked(True)
-        self.btn_usbControl.setChecked(False)
-        self.btn_settings.setChecked(False)
-
-        self._pause_all_videos()
-
-        self.splitter.setVisible(False)
-        if hasattr(self, '_forum_widget'):
-            self._forum_widget.setVisible(False)
-        if hasattr(self, '_settings_page'):
-            self._settings_page.setVisible(False)
-        if hasattr(self, '_about_widget'):
-            self._about_widget.setVisible(False)
-        if hasattr(self, '_flasher_widget'):
-            self._flasher_widget.setVisible(False)
-        if hasattr(self, '_usbControl_page'):
-            self._usbControl_page.setVisible(False)
-        if not hasattr(self, '_remote_page'):
-            from gui.widgets.remote_page import RemotePage
-            self._remote_page = RemotePage(parent=self)
-            self.content_layout.addWidget(self._remote_page)
-
-            try:
-                import json
-                config_file = os.path.join(self._app_dir, "config",
-                                           "user_settings.json")
-                if os.path.exists(config_file):
-                    with open(config_file, "r", encoding="utf-8") as f:
-                        settings = json.load(f)
-                    self._remote_page.load_settings(settings)
-            except Exception:
-                pass
-
-        self._remote_page.setVisible(True)
-        self.status_bar.showMessage("远程管理模式")
-
-    def _on_sidebar_usbControl(self):
-        """侧边栏：USB控制"""
-        self.btn_firmware.setChecked(False)
-        self.btn_material.setChecked(False)
-        self.btn_forum.setChecked(False)
-        self.btn_about.setChecked(False)
-        self.btn_remote.setChecked(False)
-        self.btn_usbControl.setChecked(True)
-        self.btn_settings.setChecked(False)
-        self._pause_all_videos()
-        if hasattr(self, '_forum_widget'):
-            self._forum_widget.setVisible(False)
-        self.splitter.setVisible(False)
-        if hasattr(self, '_about_widget'):
-            self._about_widget.setVisible(False)
-        if hasattr(self, '_flasher_widget'):
-            self._flasher_widget.setVisible(False)
-        if hasattr(self, '_remote_page'):
-            self._remote_page.setVisible(False)
-        if hasattr(self, '_settings_page'):
-            self._settings_page.setVisible(False)
-        if not hasattr(self, '_usbControl_page'):
-            from gui.widgets.usb_control_page import UsbControlPage
-            self._usbControl_page = UsbControlPage(parent=self)
-            self.content_layout.addWidget(self._usbControl_page)
-            try:
-                import json
-                config_file = os.path.join(self._app_dir, "config",
-                                           "user_settings.json")
-                if os.path.exists(config_file):
-                    with open(config_file, "r", encoding="utf-8") as f:
-                        settings = json.load(f)
-                    self._usbControl_page.load_settings(settings)
-            except Exception:
-                pass
-
-        self._usbControl_page.setVisible(True)
-        self.status_bar.showMessage("USB管理器模式")
-
     def _on_sidebar_settings(self):
-        """侧边栏：设置"""
-        self.btn_firmware.setChecked(False)
-        self.btn_material.setChecked(False)
-        self.btn_forum.setChecked(False)
-        self.btn_about.setChecked(False)
-        self.btn_remote.setChecked(False)
-        self.btn_usbControl.setChecked(False)
-        self.btn_settings.setChecked(True)
-
+        """05 系统设置"""
+        self._set_active_nav(self.btn_settings)
         self._pause_all_videos()
-
-        if hasattr(self, '_forum_widget'):
-            self._forum_widget.setVisible(False)
-        self.splitter.setVisible(False)
-        if hasattr(self, '_about_widget'):
-            self._about_widget.setVisible(False)
-        if hasattr(self, '_flasher_widget'):
-            self._flasher_widget.setVisible(False)
-        if hasattr(self, '_remote_page'):
-            self._remote_page.setVisible(False)
-        if hasattr(self, '_usbControl_page'):
-            self._usbControl_page.setVisible(False)
-        if not hasattr(self, '_settings_page'):
-            from gui.widgets.settings_page import SettingsPage
-            self._settings_page = SettingsPage(parent=self)
-            self._settings_page.setting_changed.connect(
-                self._on_setting_changed)
-            self._settings_page.check_update_requested.connect(
-                self._on_check_update)
-            self._settings_page.show_shortcuts_requested.connect(
-                self._on_shortcuts)
-            self.content_layout.addWidget(self._settings_page)
-
         self._load_settings_to_page()
-        self._settings_page.setVisible(True)
-
-        self.status_bar.showMessage("设置模式")
+        self.page_stack.setCurrentWidget(self._settings_page)
+        self.status_bar.showMessage("05 系统设置")
 
     def _on_nav_file(self):
         """顶部导航：文件"""
@@ -2977,44 +2501,23 @@ class MainWindow(QMainWindow):
     def _apply_instant_settings(self, setting_name, value):
         """应用即时生效的设置"""
         if setting_name == 'show_status_bar':
-            self.statusBar().setVisible(value)
+            self.statusBar().setVisible(bool(value))
 
         elif setting_name == 'theme':
             self._apply_theme_change(value)
 
         elif setting_name == 'theme_color':
             self._apply_theme_color(value)
-            # 如果当前有自定义背景图片，刷新图片模式的 QMainWindow 级 QSS（使用新主题色）
-            if self._bg_pixmap is not None:
-                self._apply_image_mode_styles()
 
-        elif setting_name == 'theme_image':
-            if value:
-                self._apply_theme_image(value)
-
-        elif setting_name == 'hardware_acceleration':
-            # No-op: preview decodes on the CPU through VapourSynth/lsmas;
-            # the retired in-process OpenGL renderer had this toggle.
+        elif setting_name in ('hardware_acceleration', 'hw_accel_preview'):
             pass
 
         elif setting_name == 'scale':
             logger.info(f"界面缩放已设置为: {value}")
 
-        elif setting_name in {'remote_auto_restart_program'} or \
-                setting_name.startswith('ssh_'):
-            # Keep RemotePage's in-memory settings synchronized.
-            if hasattr(self, '_remote_page'):
-                self._remote_page._settings[setting_name] = value
-
-        elif setting_name.startswith('usb_controler_'):
-            # Keep RemotePage's in-memory settings synchronized.
-            if hasattr(self, '_usbControl_page'):
-                self._usbControl_page._settings[setting_name] = value
-
-        elif setting_name == 'auto_save':
+        elif setting_name in ('auto_save', 'auto_save_enabled'):
             if value:
                 self._auto_save_service.config.enabled = True
-                # 如果有项目打开，重启定时器
                 if self._config and self._project_path:
                     self._start_auto_save()
             else:
@@ -3022,190 +2525,19 @@ class MainWindow(QMainWindow):
                 self._auto_save_service.stop()
 
     def _apply_theme_change(self, theme_name):
-        """应用主题变化"""
+        """应用主题变化（统一映射到 DESIGN.md PRTS / 莱茵双主题）"""
         logger.info(f"应用主题: {theme_name}")
-
-        try:
-            import json
-            config_dir = os.path.join(
-                self._app_dir, "config")
-            config_file = os.path.join(config_dir, "user_settings.json")
-
-            settings = {}
-            if os.path.exists(config_file):
-                with open(config_file, "r", encoding="utf-8") as f:
-                    settings = json.load(f)
-
-            if theme_name == '默认':
-                self._bg_pixmap = None
-                self.setStyleSheet("")
-                self._apply_default_theme()
-            elif theme_name == '自定义图片':
-                theme_color = settings.get('theme_color', '#ff6b8b')
-                self._apply_theme_color(theme_color)
-                theme_image = settings.get('theme_image', '')
-                if theme_image:
-                    self._apply_theme_image(theme_image)
-
-        except Exception as e:
-            logger.error(f"应用主题失败: {e}")
+        tid = "rhine" if str(theme_name).lower() in ("rhine", "light", "浅色", "莱茵生命") else "prts"
+        self._apply_design_theme(tid)
 
     def _apply_default_theme(self):
-        """应用默认主题"""
-        self._apply_theme_color('#ff6b8b')
+        """应用默认 PRTS 深色主题（DESIGN.md）"""
+        self._apply_design_theme("prts")
 
     def _apply_theme_color(self, color_hex):
-        """应用主题颜色到界面"""
-        # 同步 QFluentWidgets 全局主题色（驱动 PrimaryPushButton 等内置控件）
-        setThemeColor(color_hex, lazy=True)
-
-        # 仅在当前没有自定义背景图片时，才重置为纯色背景
-        if self._bg_pixmap is None:
-            self._bg_color = self._dark_bg_color if isDarkTheme() else self._light_bg_color
-            self.setStyleSheet("")
-            self.update()
-
-        r = 0 if self.isMaximized() else int(self._corner_radius)
-
-        if hasattr(self, 'header_bar'):
-            header_qss = f"#header_bar {{ background-color: {color_hex}; color: white; border-top-left-radius: {r}px; border-top-right-radius: {r}px; }} #header_bar > QLabel {{ font-weight: bold; font-size: 16px; }}"
-            setCustomStyleSheet(self.header_bar, header_qss, header_qss)
-
-        if hasattr(self, 'sidebar'):
-            sidebar_qss = f"#sidebar {{ background-color: {color_hex}; border-bottom-right-radius: {r}px; }}"
-            setCustomStyleSheet(self.sidebar, sidebar_qss, sidebar_qss)
-
-        if hasattr(self, 'status_bar'):
-            is_dark = isDarkTheme()
-            sb_bg = "rgba(30, 30, 30, 0.95)" if is_dark else "rgba(248, 249, 250, 0.95)"
-            sb_color = "#eeeeee" if is_dark else "#333333"
-            sb_border = "rgba(255, 255, 255, 0.1)" if is_dark else "rgba(0, 0, 0, 0.1)"
-            sb_qss = (f"QStatusBar {{ background-color: {sb_bg}; color: {sb_color}; "
-                      f"border-top: 1px solid {sb_border}; "
-                      f"border-bottom-left-radius: {r}px; "
-                      f"border-bottom-right-radius: {r}px; }}"
-                      " QStatusBar::item { border: none; }")
-            self.status_bar.setStyleSheet(sb_qss)
-
-        if hasattr(self, 'content_stack'):
-            content_light = "#content_stack { background-color: rgba(255, 255, 255, 0.95); }"
-            content_dark = "#content_stack { background-color: rgba(30, 30, 30, 0.95); }"
-            setCustomStyleSheet(self.content_stack,
-                                content_light, content_dark)
-
-        nav_buttons = [
-            'btn_nav_file',
-            'btn_nav_help']
-        for btn_name in nav_buttons:
-            if hasattr(self, btn_name):
-                btn = getattr(self, btn_name)
-                nav_qss = ("PushButton { background-color: transparent; color: white; "
-                           "border: none; padding: 10px 20px; font-size: 14px; border-radius: 6px; } "
-                           "PushButton:hover { background-color: rgba(255, 255, 255, 0.3); } "
-                           "PushButton:pressed, PushButton:checked { background-color: rgba(255, 255, 255, 0.4); }")
-                setCustomStyleSheet(btn, nav_qss, nav_qss)
-
-        for btn in [
-                self.btn_firmware,
-                self.btn_material,
-                self.btn_forum,
-                self.btn_about,
-                self.btn_usbControl,
-                self.btn_remote,
-                self.btn_settings]:
-            light_qss = (
-                f"ToolButton {{ background-color: {COLOR_BG_ELEVATED[0]}; color: {COLOR_TEXT_PRIMARY[0]}; "
-                f"border: 1px solid #e9ecef; border-radius: 10px; padding: 14px 20px; "
-                f"text-align: left; font-size: 15px; margin: 8px; }} "
-                f"ToolButton:hover {{ background-color: {hex_with_alpha(color_hex, 64)}; border-color: {color_hex}; }} "
-                f"ToolButton:pressed, ToolButton:checked {{ background-color: {color_hex}; color: white; border-color: {color_hex}; }}"
-            )
-            dark_qss = (
-                f"ToolButton {{ background-color: {COLOR_BG_ELEVATED[1]}; color: {COLOR_TEXT_PRIMARY[1]}; "
-                f"border: 1px solid {COLOR_BORDER[1]}; border-radius: 10px; padding: 14px 20px; "
-                f"text-align: left; font-size: 15px; margin: 8px; }} "
-                f"ToolButton:hover {{ background-color: {hex_with_alpha(color_hex, 80)}; border-color: {color_hex}; }} "
-                f"ToolButton:pressed, ToolButton:checked {{ background-color: {color_hex}; color: white; border-color: {color_hex}; }}"
-            )
-            setCustomStyleSheet(btn, light_qss, dark_qss)
-
-        # 更新 logo 颜色
-        if hasattr(self, 'logo_label'):
-            logo_qss = f"#logo_label {{ background-color: white; color: {color_hex}; border-radius: 16px; padding: 8px 12px; font-size: 14px; font-weight: bold; }}"
-            setCustomStyleSheet(self.logo_label, logo_qss, logo_qss)
-
-        if hasattr(self, '_forum_plugin_handle'):
-            self._forum_plugin_handle.apply_theme()
-
-        logger.info(f"应用主题颜色: {color_hex}")
-
-    def _apply_theme_image(self, image_path):
-        """应用主题图片到界面（带有毛玻璃效果）"""
-        logger.info(f"应用主题图片: {image_path}")
-        from PyQt6.QtGui import QPixmap
-        pixmap = QPixmap(image_path)
-        if not pixmap.isNull():
-            self._bg_pixmap = pixmap
-        else:
-            logger.warning(f"主题图片加载失败: {image_path}")
-            self._bg_pixmap = None
-        self._apply_image_mode_styles()
-
-    def _apply_image_mode_styles(self):
-        """应用图片模式下的子 widget 半透明样式"""
-        theme_color = themeColor().name()
-        try:
-            is_dark = isDarkTheme()
-
-            if is_dark:
-                content_bg = "rgba(30, 30, 30, 0.7)"
-                status_bg = "rgba(30, 30, 30, 0.7)"
-                status_color = "white"
-                status_border = "rgba(255, 255, 255, 0.1)"
-            else:
-                content_bg = "rgba(255, 255, 255, 0.7)"
-                status_bg = "rgba(248, 249, 250, 0.7)"
-                status_color = "#333"
-                status_border = "rgba(0, 0, 0, 0.1)"
-
-            style = """
-                QWidget#content_stack {
-                    background-color: %s;
-                }
-
-                QWidget#header_bar {
-                    background-color: %s;
-                    border-top-left-radius: 16px;
-                    border-top-right-radius: 16px;
-                }
-
-                QWidget#sidebar {
-                    background-color: %s;
-                    border-top-right-radius: 0px;
-                    border-bottom-left-radius: 0px;
-                    border-bottom-right-radius: 16px;
-                }
-
-                QStatusBar {
-                    background-color: %s;
-                    color: %s;
-                    border-top: 1px solid %s;
-                    border-bottom-left-radius: 16px;
-                    border-bottom-right-radius: 16px;
-                }
-
-                QStatusBar::item {
-                    border: none;
-                }
-            """
-
-            self.setStyleSheet(style % (
-                content_bg, theme_color, theme_color, status_bg, status_color, status_border))
-            self.update()
-
-            logger.info("图片模式样式已应用")
-        except Exception as e:
-            logger.error(f"应用图片模式样式失败: {e}")
+        """兼容入口：统一交由 DESIGN.md 双主题 Token 渲染。"""
+        _ = color_hex
+        self._apply_design_theme(self._active_theme_id)
 
     def _connect_timeline_to_preview(self, preview: VideoPreviewWidget):
         """将时间轴连接到指定预览器"""
@@ -4365,8 +3697,8 @@ class MainWindow(QMainWindow):
                             self._is_modified = True
                             self._update_title()
 
-        from config.epconfig import OverlayType
-        if self._config.overlay.type == OverlayType.IMAGE:
+        from config.epconfig import IMAGE_FAMILY_OVERLAY_TYPES
+        if self._config.overlay.type in IMAGE_FAMILY_OVERLAY_TYPES:
             if self._config.overlay.image_options and self._config.overlay.image_options.image:
                 img_path = self._config.overlay.image_options.image
                 if not os.path.isabs(img_path):
@@ -4405,18 +3737,18 @@ class MainWindow(QMainWindow):
         return sessions
 
     def _collect_arknights_custom_images(self) -> list:
-        """收集 arknights 叠加的自定义图片(职业图标 / logo),缩放后返回。
+        """收集 arknights / endfield 叠加的自定义图片(职业图标 / logo),缩放后返回。
 
         返回 [(标准化文件名, 缩放后的图像 mat)];实际写盘由导出的 AUX_IMAGE
         任务在暂存目录完成(见 ExportService),失败即回滚整个包。
         """
-        from config.epconfig import OverlayType
+        from config.epconfig import ARKNIGHTS_FAMILY_OVERLAY_TYPES
         from config.constants import ARK_CLASS_ICON_SIZE, ARK_LOGO_SIZE
         from core.image_processor import ImageProcessor
         import cv2
 
         result: list = []
-        if not self._config or self._config.overlay.type != OverlayType.ARKNIGHTS:
+        if not self._config or self._config.overlay.type not in ARKNIGHTS_FAMILY_OVERLAY_TYPES:
             return result
         ark_opts = self._config.overlay.arknights_options
         if not ark_opts:
@@ -4437,12 +3769,12 @@ class MainWindow(QMainWindow):
         return result
 
     def _collect_image_overlay(self) -> list:
-        """收集 ImageOverlay 的叠加图片(overlay.png),返回 [(文件名, mat)]。"""
-        from config.epconfig import OverlayType
+        """收集 Image / BlueArchive 叠加图片(overlay.png),返回 [(文件名, mat)]。"""
+        from config.epconfig import IMAGE_FAMILY_OVERLAY_TYPES
         from core.image_processor import ImageProcessor
 
         result: list = []
-        if not self._config or self._config.overlay.type != OverlayType.IMAGE:
+        if not self._config or self._config.overlay.type not in IMAGE_FAMILY_OVERLAY_TYPES:
             return result
         opts = self._config.overlay.image_options
         if not (opts and opts.image):
@@ -4454,6 +3786,31 @@ class MainWindow(QMainWindow):
         img = ImageProcessor.load_image(src_path)
         if img is not None:
             result.append(("overlay.png", img))
+        return result
+
+    def _collect_profile_overlay_images(self) -> list:
+        """收集多二游通用通行证 (pass_profile_t) 的可选图标与 Logo (pass_icon.png / pass_logo.png)。"""
+        from config.epconfig import PROFILE_OVERLAY_TYPES
+        from core.image_processor import ImageProcessor
+
+        result: list = []
+        if not self._config or self._config.overlay.type not in PROFILE_OVERLAY_TYPES:
+            return result
+        opts = self._config.overlay.profile_options
+        if not opts:
+            return result
+        for src, dst_filename in (
+            (opts.icon, "pass_icon.png"),
+            (opts.logo, "pass_logo.png"),
+        ):
+            if not src:
+                continue
+            src_path = src if os.path.isabs(src) else os.path.join(self._base_dir, src)
+            if not os.path.exists(src_path):
+                continue
+            img = ImageProcessor.load_image(src_path)
+            if img is not None:
+                result.append((dst_filename, img))
         return result
 
     def _collect_transition_images(self) -> list:
@@ -4496,17 +3853,88 @@ class MainWindow(QMainWindow):
             self.status_bar.showMessage("导出失败")
             logger.error(f"导出失败: {message}")
 
-    def _on_remote_upload_completed(self, success: bool, message: str):
-        """Remote HTTP upload completion callback."""
-        if hasattr(self, '_remote_upload_dialog') and self._remote_upload_dialog:
-            self._remote_upload_dialog.set_completed(success, message)
-
-        if success:
-            self.status_bar.showMessage(message)
-            logger.info(f"RNDIS HTTP upload succeeded: {message}")
+    def _on_studio_push_done(self, message: str, level: str):
+        """素材工坊后台直推通行证完成回调（主线程弹 Toast）。"""
+        if hasattr(self, "_toast"):
+            self._toast.show_toast(message, level)
+        self.status_bar.showMessage(message, 6000)
+        if level == "success":
+            logger.info("直推通行证成功: %s", message)
         else:
-            self.status_bar.showMessage("远程上传失败")
-            logger.error(f"RNDIS HTTP upload failed: {message}")
+            logger.error("直推通行证失败: %s", message)
+
+    def _on_import_store_operator_to_studio(self, op_id: str) -> None:
+        """云端干员库「导入工坊」真联动：检查/下载缓存 -> 解包定位 epconfig.json -> 加载进工坊。"""
+        oid = str(op_id or "").strip()
+        if not oid:
+            self._on_sidebar_material()
+            return
+
+        if hasattr(self, "_toast"):
+            self._toast.show_toast("正在下载干员素材包导入工坊…", "info")
+
+        def _worker():
+            import time
+            from core.operator_compat import (
+                extract_operator_zip_to_workdir,
+                resolve_operator_cache_zip,
+                sanitize_op_id,
+            )
+
+            try:
+                zip_path = resolve_operator_cache_zip(oid)
+                if not (zip_path.is_file() and zip_path.stat().st_size > 0):
+                    if not self._sidecar.is_running:
+                        raise RuntimeError("Go Sidecar 未运行，无法下载云端干员素材包")
+                    self._sidecar.download_cloud_operator(oid)
+                    deadline = time.monotonic() + 180.0
+                    saw_dl = False
+                    while time.monotonic() < deadline:
+                        time.sleep(0.25)
+                        st = self._sidecar.fetch_status()
+                        if st.store_downloading:
+                            saw_dl = True
+                            continue
+                        if zip_path.is_file() and zip_path.stat().st_size > 0:
+                            break
+                        stage_low = (st.store_download_stage or "").lower()
+                        if saw_dl and ("失败" in stage_low or "错误" in stage_low or "error" in stage_low):
+                            raise RuntimeError(st.store_download_stage or "云端干员下载失败")
+                    if not (zip_path.is_file() and zip_path.stat().st_size > 0):
+                        raise RuntimeError("云端干员素材包下载超时或缓存未落盘")
+
+                dest_root = (
+                    Path(self._app_dir)
+                    / ".assetmaker-work"
+                    / "imported_ops"
+                    / sanitize_op_id(oid)
+                )
+                op_dir = extract_operator_zip_to_workdir(zip_path, dest_root)
+                epcfg_path = op_dir / CONFIG_FILENAME
+                self._store_op_import_done.emit(
+                    True,
+                    str(epcfg_path),
+                    "已将干员导入素材工坊，修改后可点击左下角一键直推通行证",
+                )
+            except Exception as exc:
+                self._store_op_import_done.emit(False, "", f"导入素材工坊失败: {exc}")
+
+        threading.Thread(
+            target=_worker, name=f"ImportOpToStudio-{oid}", daemon=True
+        ).start()
+
+    def _on_store_op_import_done(self, ok: bool, epconfig_path: str, message: str) -> None:
+        """主线程完成干员工程加载并切换至 04 素材工坊。"""
+        if ok and epconfig_path and os.path.isfile(epconfig_path):
+            self._on_sidebar_material()
+            self._load_project(epconfig_path)
+            if hasattr(self, "_toast"):
+                self._toast.show_toast(message, "success")
+            self.status_bar.showMessage(message, 6000)
+        else:
+            if hasattr(self, "_toast"):
+                self._toast.show_toast(message or "导入素材工坊失败", "error")
+            self.status_bar.showMessage(message or "导入素材工坊失败", 6000)
 
     def _check_save(self) -> bool:
         """检查是否需要保存"""
@@ -4530,14 +3958,13 @@ class MainWindow(QMainWindow):
         else:
             return False
 
-    def paintEvent(self, event):
-        """绘制圆角窗口背景
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "_toast") and self._toast is not None:
+            self._toast.reposition()
 
-        CSS border-radius 仅影响绘制不裁剪窗口形状（Qt 文档：
-        "Stylesheets only affect painting. They do not change the widget's
-        geometry, mask, or hit-testing."）。
-        必须配合 WA_TranslucentBackground + QPainterPath 实现真正裁剪。
-        """
+    def paintEvent(self, event):
+        """绘制圆角窗口背景（遵循 DESIGN.md 4px 工业圆角）"""
         from PyQt6.QtGui import QPainter, QPainterPath, QColor
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -4549,19 +3976,7 @@ class MainWindow(QMainWindow):
         path = QPainterPath()
         path.addRoundedRect(rect, radius, radius)
         painter.setClipPath(path)
-
-        if self._bg_pixmap:
-            scaled = self._bg_pixmap.scaled(
-                self.size(),
-                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                Qt.TransformationMode.SmoothTransformation)
-            x = (scaled.width() - self.width()) // 2
-            y = (scaled.height() - self.height()) // 2
-            painter.drawPixmap(0, 0, scaled, x, y,
-                               self.width(), self.height())
-        else:
-            painter.fillRect(rect, QColor(self._bg_color))
-
+        painter.fillRect(rect, QColor(self._bg_color))
         painter.end()
 
     def showEvent(self, event):
@@ -4616,18 +4031,12 @@ class MainWindow(QMainWindow):
                 logger.debug("preview shutdown failed: %s", exc)
 
         try:
-            if hasattr(self, '_forum_plugin_handle'):
-                self._forum_plugin_handle.shutdown()
-            elif hasattr(self, '_forum_widget'):
-                self._forum_widget.shutdown()
+            if hasattr(self, '_device_hub_page'):
+                self._device_hub_page.stop_polling()
+            if hasattr(self, '_sidecar'):
+                self._sidecar.stop()
         except Exception as exc:
-            logger.debug("forum shutdown failed: %s", exc)
-
-        try:
-            if hasattr(self, '_remote_page'):
-                self._remote_page.shutdown()
-        except Exception as exc:
-            logger.debug("remote page shutdown failed: %s", exc)
+            logger.debug("sidecar shutdown failed: %s", exc)
 
         # Worker processes must release cache files before removing their project.
         self._cleanup_temp_dir()

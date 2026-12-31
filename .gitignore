@@ -69,3 +69,7 @@ media-tools-v1.0.7z
 
 # 本机未保存项目及其工作缓存
 .assetmaker-work/
+
+# Agent bridge & runtime Go Sidecar binaries (built by CI)
+.agent-bridge/
+bin/

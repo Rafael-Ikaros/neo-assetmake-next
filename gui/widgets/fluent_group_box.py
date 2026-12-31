@@ -1,24 +1,19 @@
 """
-公共 FluentGroupBox 组件 - 基于 CardWidget 的分组容器
+公共 FluentGroupBox 组件 - 基于原生 SimpleCardWidget 的柔和无硬线分组容器
 """
-from PyQt6.QtWidgets import QVBoxLayout, QFrame
-from qfluentwidgets import CardWidget, StrongBodyLabel
+from PyQt6.QtWidgets import QVBoxLayout
+from qfluentwidgets import SimpleCardWidget, StrongBodyLabel
 
 
-class FluentGroupBox(CardWidget):
+class FluentGroupBox(SimpleCardWidget):
     def __init__(self, title="", parent=None):
         super().__init__(parent)
         self.main_layout = QVBoxLayout(self)
-        self.main_layout.setContentsMargins(15, 15, 15, 15)
-        self.main_layout.setSpacing(10)
+        self.main_layout.setContentsMargins(16, 16, 16, 16)
+        self.main_layout.setSpacing(12)
         if title:
             self.title_label = StrongBodyLabel(title)
             self.main_layout.addWidget(self.title_label)
-            line = QFrame()
-            line.setFrameShape(QFrame.Shape.HLine)
-            line.setFrameShadow(QFrame.Shadow.Sunken)
-            line.setStyleSheet("margin: 5px 0;")
-            self.main_layout.addWidget(line)
 
     def addLayout(self, layout):
         """添加布局"""

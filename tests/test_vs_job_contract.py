@@ -152,7 +152,7 @@ class RenderJobContractTests(unittest.TestCase):
         from config.constants import RESOLUTION_SPECS
         from config.epconfig import ScreenType
 
-        expected = {"360x640", "720x1280", "800x1280"}
+        expected = {"360x640", "480x854", "720x1280", "800x1280"}
         epconfig_schema = json.loads(
             (ROOT / "schemas" / "epconfig.schema.json").read_text(encoding="utf-8")
         )
@@ -172,6 +172,19 @@ class RenderJobContractTests(unittest.TestCase):
                 "display_height": 640,
                 "coded_width": 360,
                 "coded_height": 640,
+                "pixel_format": "YUV420P8",
+                "matrix": "170m",
+                "transfer": "170m",
+                "primaries": "170m",
+                "range": "limited",
+                "final_rotate_180": False,
+            },
+            "480x854": {
+                "profile": "480x854",
+                "display_width": 480,
+                "display_height": 854,
+                "coded_width": 480,
+                "coded_height": 854,
                 "pixel_format": "YUV420P8",
                 "matrix": "170m",
                 "transfer": "170m",

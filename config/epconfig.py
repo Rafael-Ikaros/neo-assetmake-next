@@ -17,6 +17,7 @@ CONFIG_FILENAME = "epconfig.json"
 class ScreenType(Enum):
     """屏幕分辨率类型"""
     S360x640 = "360x640"
+    S480x854 = "480x854"
     S720x1280 = "720x1280"
     S800x1280 = "800x1280"
 
@@ -46,10 +47,19 @@ class TransitionType(Enum):
 
 
 class OverlayType(Enum):
-    """叠加UI类型"""
+    """叠加UI类型（完整对齐 ArkEpass-RTOS operators.c）"""
     NONE = "none"
     ARKNIGHTS = "arknights"
+    ENDFIELD = "endfield"
     IMAGE = "image"
+    BLUEARCHIVE = "bluearchive"
+    STARRAIL = "starrail"
+    GENSHIN = "genshin"
+    ZZZ = "zzz"
+    WUWA = "wuwa"
+    BANGDREAM = "bangdream"
+    MANOSABA = "manosaba"
+    DANGANRONPA_V3 = "danganronpa_v3"
 
     @classmethod
     def from_string(cls, value: str) -> "OverlayType":
@@ -58,6 +68,25 @@ class OverlayType(Enum):
             if member.value == value:
                 return member
         return cls.NONE
+
+
+ARKNIGHTS_FAMILY_OVERLAY_TYPES = frozenset({
+    OverlayType.ARKNIGHTS,
+    OverlayType.ENDFIELD,
+})
+IMAGE_FAMILY_OVERLAY_TYPES = frozenset({
+    OverlayType.IMAGE,
+    OverlayType.BLUEARCHIVE,
+})
+PROFILE_OVERLAY_TYPES = frozenset({
+    OverlayType.STARRAIL,
+    OverlayType.GENSHIN,
+    OverlayType.ZZZ,
+    OverlayType.WUWA,
+    OverlayType.BANGDREAM,
+    OverlayType.MANOSABA,
+    OverlayType.DANGANRONPA_V3,
+})
 
 
 @dataclass
@@ -166,20 +195,63 @@ class IntroConfig:
 
 @dataclass
 class ArknightsOverlayOptions:
-    """明日方舟叠加UI选项"""
+    """明日方舟 / 终末地叠加UI选项"""
     appear_time: int = 100000  # 微秒
     operator_name: str = "OPERATOR"
     top_left_rhodes: str = ""  # 左上角自定义文字，非空时替代默认Rhodes Logo
     top_right_bar_text: str = ""  # 右上角栏自定义文字
     operator_code: str = "ARKNIGHTS - UNK0"
-    barcode_text: str = "OPERATOR - ARKNIGHTS"
+    barcode_text: str = "ARKNIGHTS - UNK0"
     aux_text: str = "Operator of Rhodes Island\nUndefined/Rhodes Island\n Hypergryph"
     staff_text: str = "STAFF"
     color: str = "#000000"
     logo: str = ""
     operator_class_icon: str = ""
+    opaque_panel: bool = False  # 仅 endfield 且为 True 时输出 opaque_panel: true
 
-    def to_dict(self, normalize_paths: bool = False) -> dict:
+    @staticmethod
+    def split_alter_name(full_name: str) -> tuple[str, str]:
+        """严格对齐固件 opinfo.c:ark_split_alter_name()：拆分主代号与异格定语。"""
+        s = str(full_name or "").strip(" \t")
+        if not s:
+            return "", ""
+
+        # 1. 显式 '|' 分隔，如 "LAPPLAND|THE DECADENZA" / "SPECTER|UNCHAINED"
+        bar_idx = s.find("|")
+        if bar_idx >= 0:
+            left = s[:bar_idx].strip(" \t")
+            right = s[bar_idx + 1 :].strip(" \t")
+            if left and right:
+                return left, right
+
+        # 2. 不区分大小写的 " THE "，起始位置 >= 1
+        if len(s) >= 7:
+            upper = s.upper()
+            pos = upper.find(" THE ", 1)
+            if pos >= 1 and pos + 5 <= len(s):
+                left = s[:pos].strip(" \t")
+                right = s[pos + 1 :].strip(" \t")
+                if left and right:
+                    return left, right
+
+        return s, ""
+
+    @staticmethod
+    def compose_alter_name(main_name: str, epithet: str) -> str:
+        """合成写入 epconfig.json 的 operator_name，确保固件双字号底对齐排版 100% 触发。"""
+        m = str(main_name or "").strip(" \t")
+        e = str(epithet or "").strip(" \t")
+        if not e:
+            return m
+        if not m:
+            return e
+        if e.upper().startswith("THE "):
+            return f"{m} {e}"
+        return f"{m}|{e}"
+
+    def to_dict(
+        self, normalize_paths: bool = False, *, include_opaque: bool = False
+    ) -> dict:
         result = {
             "appear_time": self.appear_time,
             "operator_name": self.operator_name,
@@ -193,6 +265,8 @@ class ArknightsOverlayOptions:
         result["aux_text"] = self.aux_text
         result["staff_text"] = self.staff_text
         result["color"] = self.color
+        if include_opaque and self.opaque_panel:
+            result["opaque_panel"] = True
         if self.logo:
             result["logo"] = "ark_logo.png" if normalize_paths else self.logo
         if self.operator_class_icon:
@@ -210,12 +284,79 @@ class ArknightsOverlayOptions:
             top_left_rhodes=data.get("top_left_rhodes", ""),
             top_right_bar_text=data.get("top_right_bar_text", ""),
             operator_code=data.get("operator_code", "ARKNIGHTS - UNK0"),
-            barcode_text=data.get("barcode_text", "OPERATOR - ARKNIGHTS"),
+            barcode_text=data.get("barcode_text", "ARKNIGHTS - UNK0"),
             aux_text=data.get("aux_text", "Operator of Rhodes Island\nUndefined/Rhodes Island\n Hypergryph"),
             staff_text=data.get("staff_text", "STAFF"),
             color=data.get("color", "#000000"),
             logo=data.get("logo", ""),
-            operator_class_icon=data.get("operator_class_icon", "")
+            operator_class_icon=data.get("operator_class_icon", ""),
+            opaque_panel=bool(data.get("opaque_panel", False)),
+        )
+
+
+@dataclass
+class PassProfileOverlayOptions:
+    """多二游通用通行证叠加UI选项（严格对齐固件 operators.c:parse_profile / pass_profile_t）"""
+    appear_time: int = 100000  # 微秒
+    name: str = ""
+    alias: str = ""
+    group: str = ""
+    role: str = ""
+    tag: str = ""
+    code: str = ""
+    quote: str = ""
+    detail: str = ""
+    rating: int = 0  # 0~5
+    color: str = "#23ADE5"
+    icon: str = ""
+    logo: str = ""
+
+    def to_dict(self, normalize_paths: bool = False) -> dict:
+        rating_val = int(self.rating) if isinstance(self.rating, int) else 0
+        if rating_val < 0 or rating_val > 5:
+            rating_val = 0
+        result: Dict[str, Any] = {
+            "appear_time": self.appear_time,
+            "name": self.name,
+            "alias": self.alias,
+            "group": self.group,
+            "role": self.role,
+            "tag": self.tag,
+            "code": self.code,
+            "quote": self.quote,
+            "detail": self.detail,
+            "rating": rating_val,
+            "color": self.color,
+        }
+        if self.icon:
+            result["icon"] = "pass_icon.png" if normalize_paths else self.icon
+        if self.logo:
+            result["logo"] = "pass_logo.png" if normalize_paths else self.logo
+        return result
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "PassProfileOverlayOptions":
+        raw_rating = data.get("rating", 0)
+        try:
+            rating_val = int(raw_rating)
+        except (TypeError, ValueError):
+            rating_val = 0
+        if rating_val < 0 or rating_val > 5:
+            rating_val = 0
+        return cls(
+            appear_time=int(data.get("appear_time", 100000)),
+            name=str(data.get("name", "") or ""),
+            alias=str(data.get("alias", "") or ""),
+            group=str(data.get("group", "") or ""),
+            role=str(data.get("role", "") or ""),
+            tag=str(data.get("tag", "") or ""),
+            code=str(data.get("code", "") or ""),
+            quote=str(data.get("quote", "") or ""),
+            detail=str(data.get("detail", "") or ""),
+            rating=rating_val,
+            color=str(data.get("color", "#23ADE5") or "#23ADE5"),
+            icon=str(data.get("icon", "") or ""),
+            logo=str(data.get("logo", "") or ""),
         )
 
 
@@ -250,15 +391,21 @@ class Overlay:
     type: OverlayType = OverlayType.NONE
     arknights_options: Optional[ArknightsOverlayOptions] = None
     image_options: Optional[ImageOverlayOptions] = None
+    profile_options: Optional[PassProfileOverlayOptions] = None
 
     def to_dict(self, normalize_paths: bool = False) -> Optional[dict]:
         if self.type == OverlayType.NONE:
             return None
-        result = {"type": self.type.value}
-        if self.type == OverlayType.ARKNIGHTS and self.arknights_options:
-            result["options"] = self.arknights_options.to_dict(normalize_paths=normalize_paths)
-        elif self.type == OverlayType.IMAGE and self.image_options:
+        result: Dict[str, Any] = {"type": self.type.value}
+        if self.type in ARKNIGHTS_FAMILY_OVERLAY_TYPES and self.arknights_options:
+            result["options"] = self.arknights_options.to_dict(
+                normalize_paths=normalize_paths,
+                include_opaque=(self.type == OverlayType.ENDFIELD),
+            )
+        elif self.type in IMAGE_FAMILY_OVERLAY_TYPES and self.image_options:
             result["options"] = self.image_options.to_dict(normalize_paths=normalize_paths)
+        elif self.type in PROFILE_OVERLAY_TYPES and self.profile_options:
+            result["options"] = self.profile_options.to_dict(normalize_paths=normalize_paths)
         return result
 
     @classmethod
@@ -268,14 +415,19 @@ class Overlay:
         overlay_type = OverlayType.from_string(data.get("type", "none"))
         arknights_opts = None
         image_opts = None
-        if overlay_type == OverlayType.ARKNIGHTS and "options" in data:
-            arknights_opts = ArknightsOverlayOptions.from_dict(data["options"])
-        elif overlay_type == OverlayType.IMAGE and "options" in data:
-            image_opts = ImageOverlayOptions.from_dict(data["options"])
+        profile_opts = None
+        raw_opts = data.get("options") if isinstance(data.get("options"), dict) else None
+        if overlay_type in ARKNIGHTS_FAMILY_OVERLAY_TYPES and raw_opts is not None:
+            arknights_opts = ArknightsOverlayOptions.from_dict(raw_opts)
+        elif overlay_type in IMAGE_FAMILY_OVERLAY_TYPES and raw_opts is not None:
+            image_opts = ImageOverlayOptions.from_dict(raw_opts)
+        elif overlay_type in PROFILE_OVERLAY_TYPES and raw_opts is not None:
+            profile_opts = PassProfileOverlayOptions.from_dict(raw_opts)
         return cls(
             type=overlay_type,
             arknights_options=arknights_opts,
-            image_options=image_opts
+            image_options=image_opts,
+            profile_options=profile_opts,
         )
 
 

@@ -53,6 +53,8 @@ _KNOWN_PACKAGE_ARTIFACTS = frozenset(
         "overlay.argb",
         "class_icon.png",
         "ark_logo.png",
+        "pass_icon.png",
+        "pass_logo.png",
         "overlay.png",
         "transition_in.png",
         "transition_loop.png",

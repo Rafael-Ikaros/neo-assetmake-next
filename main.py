@@ -139,15 +139,15 @@ def _main_inner():
 
     check_dependencies()
 
-    from qfluentwidgets import setTheme, setThemeColor, Theme
+    from gui.styles import apply_app_theme
 
     from gui.main_window import MainWindow
-    app.setApplicationName("明日方舟通行证素材制作器")
+    app.setApplicationName("ArkEPass Studio & Toolbox")
     app.setApplicationVersion(APP_VERSION)
     app.setOrganizationName("ArknightsPassMaker")
 
-    setTheme(Theme.AUTO)
-    setThemeColor("#ff6b8b")
+    # 首次启动默认使用 PRTS 深色主题（DESIGN.md）
+    apply_app_theme("prts")
 
     icon_path = os.path.join(APP_DIR, 'resources', 'icons', 'favicon.ico')
     if os.path.exists(icon_path):

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, pyqtSignal, QRect, QPoint, QTimer
 from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QMouseEvent, QPaintEvent
 from qfluentwidgets import (
-    ToolButton, PushButton, CaptionLabel, SpinBox, setCustomStyleSheet
+    ToolButton, PushButton, CaptionLabel, SpinBox
 )
 
 
@@ -224,103 +224,109 @@ class TimelineWidget(QWidget):
     def _init_ui(self):
         """初始化UI"""
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(5, 5, 5, 5)
-        main_layout.setSpacing(5)
+        main_layout.setContentsMargins(6, 6, 6, 6)
+        main_layout.setSpacing(6)
 
+        # 第一行：播放控制 + 入/出点 + 帧信息
         control_layout = QHBoxLayout()
-        control_layout.setSpacing(8)
+        control_layout.setContentsMargins(2, 0, 2, 0)
+        control_layout.setSpacing(6)
 
         self.btn_goto_start = ToolButton()
         self.btn_goto_start.setText("|<")
-        self.btn_goto_start.setFixedWidth(35)
+        self.btn_goto_start.setFixedWidth(30)
         self.btn_goto_start.setToolTip("跳到开始")
         control_layout.addWidget(self.btn_goto_start)
 
         self.btn_prev_frame = ToolButton()
         self.btn_prev_frame.setText("<")
-        self.btn_prev_frame.setFixedWidth(35)
+        self.btn_prev_frame.setFixedWidth(30)
         self.btn_prev_frame.setToolTip("上一帧 (\u2190)")
         control_layout.addWidget(self.btn_prev_frame)
 
         self.btn_play_pause = PushButton("播放")
-        self.btn_play_pause.setFixedWidth(50)
+        self.btn_play_pause.setMinimumWidth(56)
         self.btn_play_pause.setToolTip("播放/暂停 (Space)")
         control_layout.addWidget(self.btn_play_pause)
 
         self.btn_next_frame = ToolButton()
         self.btn_next_frame.setText(">")
-        self.btn_next_frame.setFixedWidth(35)
+        self.btn_next_frame.setFixedWidth(30)
         self.btn_next_frame.setToolTip("下一帧 (\u2192)")
         control_layout.addWidget(self.btn_next_frame)
 
         self.btn_goto_end = ToolButton()
         self.btn_goto_end.setText(">|")
-        self.btn_goto_end.setFixedWidth(35)
+        self.btn_goto_end.setFixedWidth(30)
         self.btn_goto_end.setToolTip("跳到结束")
         control_layout.addWidget(self.btn_goto_end)
 
-        control_layout.addWidget(CaptionLabel("|"))
+        control_layout.addSpacing(6)
 
         self.btn_set_in = PushButton("[ 入点")
+        self.btn_set_in.setMinimumWidth(64)
         self.btn_set_in.setToolTip("设置入点")
         control_layout.addWidget(self.btn_set_in)
 
         self.btn_set_out = PushButton("] 出点")
+        self.btn_set_out.setMinimumWidth(64)
         self.btn_set_out.setToolTip("设置出点")
         control_layout.addWidget(self.btn_set_out)
 
-        control_layout.addWidget(CaptionLabel("|"))
+        control_layout.addStretch()
 
         self.label_frame = CaptionLabel("0 / 100")
-        self.label_frame.setMinimumWidth(80)
+        self.label_frame.setMinimumWidth(64)
         control_layout.addWidget(self.label_frame)
 
         self.label_fps = CaptionLabel("30.0 FPS")
         control_layout.addWidget(self.label_fps)
 
-        control_layout.addWidget(CaptionLabel("|"))
+        # 第二行：模拟预览 + 画面旋转控制（独立成行，窄屏亦保持 >= 8px 净间距零重叠）
+        tools_layout = QHBoxLayout()
+        tools_layout.setContentsMargins(2, 0, 2, 0)
+        tools_layout.setSpacing(8)
 
         self.btn_preview = PushButton("模拟预览")
+        self.btn_preview.setMinimumWidth(86)
         self.btn_preview.setToolTip("启动模拟器预览实际显示效果")
-        control_layout.addWidget(self.btn_preview)
+        tools_layout.addWidget(self.btn_preview)
 
         self.btn_rotate_ccw = ToolButton()
         self.btn_rotate_ccw.setText("↺")
         self.btn_rotate_ccw.setFixedWidth(32)
         self.btn_rotate_ccw.setToolTip("逆时针旋转 90°")
-        control_layout.addWidget(self.btn_rotate_ccw)
+        tools_layout.addWidget(self.btn_rotate_ccw)
 
         self.spin_rotation = SpinBox()
         self.spin_rotation.setRange(0, 359)
         self.spin_rotation.setValue(0)
         self.spin_rotation.setSuffix("°")
         self.spin_rotation.setWrapping(True)
-        self.spin_rotation.setFixedWidth(100)
+        self.spin_rotation.setFixedWidth(96)
         self.spin_rotation.setToolTip("旋转角度（0-359°）")
         self.spin_rotation.setKeyboardTracking(False)
-        control_layout.addWidget(self.spin_rotation)
+        tools_layout.addWidget(self.spin_rotation)
 
         self.btn_rotate_cw = ToolButton()
         self.btn_rotate_cw.setText("↻")
         self.btn_rotate_cw.setFixedWidth(32)
         self.btn_rotate_cw.setToolTip("顺时针旋转 90°")
-        control_layout.addWidget(self.btn_rotate_cw)
+        tools_layout.addWidget(self.btn_rotate_cw)
 
-        control_layout.addStretch()
+        tools_layout.addStretch()
 
         self.timeline_slider = TimelineSlider()
         self.timeline_slider.setToolTip("拖动或点击跳转")
 
         main_layout.addLayout(control_layout)
+        main_layout.addLayout(tools_layout)
         main_layout.addWidget(self.timeline_slider)
 
-        self.setMinimumHeight(100)
-        self.setMaximumHeight(150)
-        setCustomStyleSheet(
-            self,
-            "TimelineWidget { background-color: #f5f5f5; border: 1px solid #ddd; border-radius: 8px; padding: 5px; }",
-            "TimelineWidget { background-color: #232323; border: 1px solid #333; border-radius: 8px; padding: 5px; }"
-        )
+        self.setMinimumHeight(124)
+        self.setMaximumHeight(164)
+        self.setObjectName("studio_timeline")
+        self.setProperty("class", "ark-card")
 
     def _connect_signals(self):
         """连接信号"""

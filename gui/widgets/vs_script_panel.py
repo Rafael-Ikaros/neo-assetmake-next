@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core.vs_runtime.script_header import ScriptHeader
 from core.vs_runtime.trust import ScriptReference
+from gui.styles import CTRL_H_SM, SPACE_SM
 
 
-class VSScriptPanel(QWidget):
+class VSScriptPanel(QFrame):
     """显示脚本状态；只提供来源选择及重载，不提供 VPY 编辑器。"""
 
     source_requested = pyqtSignal(str)
@@ -18,22 +19,35 @@ class VSScriptPanel(QWidget):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self.setObjectName("vs_script_panel")
+        self.setProperty("class", "ark-card-sub")
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.addWidget(QLabel("VapourSynth 脚本"))
+        layout.setContentsMargins(SPACE_SM, SPACE_SM, SPACE_SM, SPACE_SM)
+        layout.setSpacing(SPACE_SM)
+
+        hdr = QLabel("VapourSynth 脚本")
+        hdr.setProperty("class", "sec-title")
+        layout.addWidget(hdr)
 
         source_row = QHBoxLayout()
-        source_row.addWidget(QLabel("来源："))
+        source_row.setSpacing(SPACE_SM)
+        lbl_src = QLabel("来源：")
+        lbl_src.setProperty("class", "page-sub")
+        source_row.addWidget(lbl_src)
         self.source_combo = QComboBox()
         self.source_combo.addItem("内置脚本", "builtin")
         self.source_combo.addItem("全局本机脚本", "global")
         self.source_combo.addItem("项目脚本", "project")
         self.source_combo.currentIndexChanged.connect(self._emit_source)
-        source_row.addWidget(self.source_combo)
+        source_row.addWidget(self.source_combo, 1)
         self.reload_button = QPushButton("重载")
+        self.reload_button.setProperty("class", "ark-btn")
+        self.reload_button.setFixedHeight(CTRL_H_SM)
         self.reload_button.clicked.connect(self.reload_requested.emit)
         source_row.addWidget(self.reload_button)
         self.open_directory_button = QPushButton("打开目录")
+        self.open_directory_button.setProperty("class", "ark-btn")
+        self.open_directory_button.setFixedHeight(CTRL_H_SM)
         self.open_directory_button.clicked.connect(self.open_directory_requested.emit)
         source_row.addWidget(self.open_directory_button)
         layout.addLayout(source_row)
@@ -48,6 +62,7 @@ class VSScriptPanel(QWidget):
             self.header_label,
             self.trust_label,
         ):
+            label.setProperty("class", "page-sub")
             label.setWordWrap(True)
             layout.addWidget(label)
 

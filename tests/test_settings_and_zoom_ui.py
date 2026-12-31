@@ -15,18 +15,21 @@ class SettingsAndZoomUiTests(unittest.TestCase):
     def setUpClass(cls):
         ensure_app()
 
-    def test_usb_ids_load_without_bool_set_text_error(self):
-        from gui.widgets.settings_page import SettingsPage
+    def test_settings_page_syncs_cleanly_with_empty_and_populated_settings(self):
+        import tempfile
+        from core.dlc_manager import DlcManager
+        from core.sidecar_client import SidecarClient
+        from gui.pages.settings_page import SettingsPage
 
-        page = SettingsPage()
-        page.load_settings({})
-        self.assertEqual(page.usbControlerVID.text(), "0203")
-        self.assertEqual(page.usbControlerPID.text(), "5678")
+        with tempfile.TemporaryDirectory() as tmp:
+            page = SettingsPage(SidecarClient(tmp), DlcManager(tmp))
+            page.sync_from_settings({})
+            self.assertTrue(page.chk_status_bar.isChecked())
+            self.assertTrue(page.chk_auto_save.isChecked())
 
-        page.load_settings({"usb_controler_vid": False,
-                            "usb_controler_pid": False})
-        self.assertEqual(page.usbControlerVID.text(), "0203")
-        self.assertEqual(page.usbControlerPID.text(), "5678")
+            page.sync_from_settings({"show_status_bar": False, "auto_save_enabled": False})
+            self.assertFalse(page.chk_status_bar.isChecked())
+            self.assertFalse(page.chk_auto_save.isChecked())
 
     def test_vs_zoomed_out_frame_keeps_worker_size(self):
         from gui.widgets.video_preview import VideoPreviewWidget

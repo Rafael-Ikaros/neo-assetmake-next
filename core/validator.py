@@ -321,25 +321,30 @@ class EPConfigValidator:
             self._add_result(ValidationLevel.WARNING, "overlay.options.appear_time",
                            "appear_time建议设置大于0")
 
-        if overlay_type == "arknights":
-            self._validate_arknights_overlay(options)
-        elif overlay_type == "image":
+        if overlay_type in ("arknights", "endfield"):
+            self._validate_arknights_overlay(options, is_endfield=(overlay_type == "endfield"))
+        elif overlay_type in ("image", "bluearchive"):
             self._validate_image_overlay(options)
+        elif overlay_type in (
+            "starrail", "genshin", "zzz", "wuwa", "bangdream", "manosaba", "danganronpa_v3"
+        ):
+            self._validate_profile_overlay(options)
 
-    def _validate_arknights_overlay(self, options: dict):
-        """校验明日方舟叠加UI选项"""
+    def _validate_arknights_overlay(self, options: dict, *, is_endfield: bool = False):
+        """校验明日方舟 / 终末地叠加UI选项"""
         color = options.get("color", "")
         if color and not self.COLOR_PATTERN.match(color):
             self._add_result(ValidationLevel.WARNING, "overlay.options.color",
                            f"颜色格式不合法，将使用默认黑色: {color}")
 
-        # 干员名/代号/条码为空时设备会渲染空白 UI —— 之前只校验颜色,空文本
-        # 被静默放行。它们是模板必填项,置为错误让用户在导出前修正。
-        for field, label in (
+        # 干员名/代号/条码为空时设备会渲染空白 UI；终末地允许 barcode_text 留空（对齐 operators.c:735）
+        required_fields = [
             ("operator_name", "干员名称"),
             ("operator_code", "干员代号"),
-            ("barcode_text", "条码文字"),
-        ):
+        ]
+        if not is_endfield:
+            required_fields.append(("barcode_text", "条码文字"))
+        for field, label in required_fields:
             if not str(options.get(field, "")).strip():
                 self._add_result(
                     ValidationLevel.ERROR, f"overlay.options.{field}",
@@ -352,6 +357,28 @@ class EPConfigValidator:
             if options.get("operator_class_icon"):
                 self._validate_optional_image("overlay.options.operator_class_icon",
                                              options["operator_class_icon"])
+
+    def _validate_profile_overlay(self, options: dict):
+        """校验多二游通用通行证 (pass_profile_t) 叠加UI选项"""
+        color = options.get("color", "")
+        if color and not self.COLOR_PATTERN.match(color):
+            self._add_result(
+                ValidationLevel.WARNING,
+                "overlay.options.color",
+                f"颜色格式不合法，将使用默认主题色: {color}",
+            )
+        rating = options.get("rating", 0)
+        if not isinstance(rating, int) or isinstance(rating, bool) or rating < 0 or rating > 5:
+            self._add_result(
+                ValidationLevel.WARNING,
+                "overlay.options.rating",
+                f"星级/评级建议为 0~5 的整数，当前为: {rating!r}",
+            )
+        if self.base_dir:
+            if options.get("icon"):
+                self._validate_optional_image("overlay.options.icon", options["icon"])
+            if options.get("logo"):
+                self._validate_optional_image("overlay.options.logo", options["logo"])
 
     def _validate_image_overlay(self, options: dict):
         """校验图片叠加UI选项"""

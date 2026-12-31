@@ -167,7 +167,7 @@
         "final_rotate_180"
       ],
       "properties": {
-        "profile": {"enum": ["360x640", "720x1280", "800x1280"]},
+        "profile": {"enum": ["360x640", "480x854", "720x1280", "800x1280"]},
         "display_width": {"type": "integer", "minimum": 1},
         "display_height": {"type": "integer", "minimum": 1},
         "coded_width": {"type": "integer", "minimum": 1},
@@ -187,6 +187,16 @@
             "display_height": {"const": 640},
             "coded_width": {"const": 360},
             "coded_height": {"const": 640},
+            "final_rotate_180": {"const": false}
+          }
+        },
+        {
+          "properties": {
+            "profile": {"const": "480x854"},
+            "display_width": {"const": 480},
+            "display_height": {"const": 854},
+            "coded_width": {"const": 480},
+            "coded_height": {"const": 854},
             "final_rotate_180": {"const": false}
           }
         },

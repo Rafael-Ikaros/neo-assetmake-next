@@ -39,7 +39,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from qfluentwidgets import CaptionLabel, PushButton, Slider, setCustomStyleSheet
+from qfluentwidgets import CaptionLabel, PushButton, Slider
 
 from core.vs_runtime.job import (
     CropSpec,
@@ -309,12 +309,10 @@ class VideoPreviewWidget(QWidget):
         self.video_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.video_label.setText("No media loaded")
         self.video_label.setMouseTracking(True)
-        setCustomStyleSheet(
-            self.video_label,
-            "background-color: #1a1a1a; border: none; border-radius: 8px; "
-            "color: #888; font-size: 14px; font-weight: 500;",
-            "background-color: #0a0a0a; border: none; border-radius: 8px; "
-            "color: #666; font-size: 14px; font-weight: 500;",
+        # 仅视频渲染画布本体保持 #06090f 纯黑底色，符合 DESIGN.md 工业视觉规范
+        self.video_label.setStyleSheet(
+            "background-color: #06090f; border: none; border-radius: 2px; "
+            "color: #8c9db5; font-size: 13px; font-weight: 500;"
         )
         self._display_stack.addWidget(self.video_label)
 
@@ -324,11 +322,7 @@ class VideoPreviewWidget(QWidget):
         self.restart_button.clicked.connect(self.restart_rendering)
         layout.addWidget(self.restart_button)
         self.info_label = CaptionLabel("Frame 0/0 | Crop: (0, 0, 0, 0)")
-        setCustomStyleSheet(
-            self.info_label,
-            "color: #999; padding: 4px 10px; background-color: transparent; border: none;",
-            "color: #777; padding: 4px 10px; background-color: transparent; border: none;",
-        )
+        self.info_label.setProperty("class", "page-sub")
         layout.addWidget(self.info_label)
 
         # Zoom controls
@@ -352,7 +346,7 @@ class VideoPreviewWidget(QWidget):
 
         for percent in (1, 100, 10000):
             btn = PushButton(f"{percent}%")
-            btn.setMaximumWidth(70)
+            btn.setMinimumWidth(68 if percent >= 10000 else 58)
             btn.clicked.connect(lambda checked, p=percent: self._set_zoom_percent(p))
             zoom_layout.addWidget(btn)
 

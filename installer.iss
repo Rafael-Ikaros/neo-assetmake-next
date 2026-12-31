@@ -66,6 +66,7 @@ Type: filesandordirs; Name: "{app}\lib"
 Type: filesandordirs; Name: "{app}\resources"
 Type: filesandordirs; Name: "{app}\simulator"
 Type: filesandordirs; Name: "{app}\epass_flasher"
+Type: filesandordirs; Name: "{app}\bin"
 Type: filesandordirs; Name: "{app}\class_icons"
 
 [UninstallDelete]

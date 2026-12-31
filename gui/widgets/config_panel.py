@@ -1,66 +1,79 @@
 """
-配置面板 - 左侧配置选项卡容器
+配置面板 - 原生 Microsoft Fluent 2 左侧配置控制台
+
+特性：
+- 顶部原生 Fluent 2 SegmentedWidget + QStackedWidget（4 页：基本信息 / 视频配置 / 过渡效果 / 叠加 UI），
+  每页独立无边框 QScrollArea；
+- 底部常驻「验证配置 / 导出素材 / 导出并直推通行证」操作栏，切到任何页签都可一键执行；
+- 叠加 UI 完整对齐 ArkEpass-RTOS 固件 12 套模板：
+  - arknights / endfield：主代号 + 异格定语双输入框（自动 split/compose）、条码同步代号、endfield 不透明面板开关；
+  - starrail / genshin / zzz / wuwa / bangdream / manosaba / danganronpa_v3：13 字段通用通行证表单；
+  - image / bluearchive：图片叠加表单。
 """
+
+from __future__ import annotations
 
 import os
 import shutil
 from typing import Optional
 
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QWidget,
-    QVBoxLayout,
+    QButtonGroup,
+    QColorDialog,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
     QHBoxLayout,
     QScrollArea,
-    QFormLayout,
-    QFileDialog,
-    QColorDialog,
     QStackedWidget,
+    QVBoxLayout,
+    QWidget,
 )
-from PyQt6.QtCore import pyqtSignal, Qt
-from PyQt6.QtGui import QKeySequence
-
 from qfluentwidgets import (
-    PushButton,
-    PrimaryPushButton,
-    ToolButton,
-    TabWidget,
-    LineEdit,
-    ComboBox,
-    SpinBox,
-    CheckBox,
-    SubtitleLabel,
     BodyLabel,
     CaptionLabel,
-    ScrollArea,
+    CheckBox,
+    ComboBox,
+    FluentIcon,
+    LineEdit,
+    PrimaryPushButton,
+    PushButton,
+    RadioButton,
+    SegmentedWidget,
+    SimpleCardWidget,
+    SpinBox,
     TextEdit,
 )
 
-from gui.widgets.fluent_group_box import FluentGroupBox
-
-from config.epconfig import (
-    EPConfig,
-    ScreenType,
-    TransitionType,
-    OverlayType,
-    Transition,
-    TransitionOptions,
-    IntroConfig,
-    Overlay,
-    ArknightsOverlayOptions,
-    ImageOverlayOptions,
-)
 from config.constants import (
+    OVERLAY_TYPE_LABELS,
+    OVERLAY_TYPES,
     RESOLUTION_SPECS,
     TRANSITION_TYPES,
-    OVERLAY_TYPES,
-    DEFAULT_TRANSITION_DURATION,
     microseconds_to_seconds,
-    seconds_to_microseconds,
 )
+from config.epconfig import (
+    ARKNIGHTS_FAMILY_OVERLAY_TYPES,
+    IMAGE_FAMILY_OVERLAY_TYPES,
+    PROFILE_OVERLAY_TYPES,
+    ArknightsOverlayOptions,
+    EPConfig,
+    ImageOverlayOptions,
+    Overlay,
+    OverlayType,
+    PassProfileOverlayOptions,
+    ScreenType,
+    Transition,
+    TransitionOptions,
+    TransitionType,
+)
+from gui.styles import SPACE_MD, SPACE_SM, SPACE_XS
+from gui.widgets.fluent_group_box import FluentGroupBox
 
 
 class ConfigPanel(QWidget):
-    """配置面板"""
+    """素材工坊左侧配置面板（原生 Fluent 2 分段切页 + 底部常驻导出操作栏）。"""
 
     config_changed = pyqtSignal()  # 配置变更信号
     video_file_selected = pyqtSignal(str)  # 视频文件选择信号
@@ -86,50 +99,89 @@ class ConfigPanel(QWidget):
         self._connect_signals()
 
     def _setup_ui(self):
-        """设置UI"""
-        self.scroller = QScrollArea(self)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(5, 5, 5, 5)
-        layout.setSpacing(0)
+        """构建原生 Fluent 2 顶部分段切换 + 中部独立滚动页 + 底部常驻操作栏。"""
+        root = QVBoxLayout(self)
+        root.setContentsMargins(SPACE_SM, SPACE_XS, SPACE_SM, SPACE_SM)
+        root.setSpacing(SPACE_SM)
 
-        self.tab_widget = TabWidget()
-        self.tab_widget.setTabsClosable(False)  # 禁用关闭按钮
-        self.tab_widget.setMovable(False)  # 禁用标签移动
-        self.tab_widget.tabBar.setAddButtonVisible(False)
+        # 顶部 4 页原生 SegmentedWidget（显式忽略 clicked bool 参数，统一 32px 高）
+        self.section_seg = SegmentedWidget()
+        for idx, (rk, title) in enumerate((
+            ("basic", "基本信息"),
+            ("video", "视频配置"),
+            ("transition", "过渡效果"),
+            ("overlay", "叠加 UI"),
+        )):
+            self.section_seg.addItem(
+                rk, title, onClick=lambda _c=False, i=idx: self._switch_section(i)
+            )
+        self.section_seg.hBoxLayout.setContentsMargins(0, 0, 0, 0)
+        for _item in self.section_seg.items.values():
+            _item.setFixedHeight(32)
+        self.section_seg.setFixedHeight(32)
+        root.addWidget(self.section_seg)
 
-        self.scroller.setWidgetResizable(True)
-        layout.addWidget(self.scroller)
-
+        # 中部 4 页堆叠，每页独立无边框 QScrollArea
+        self.section_stack = QStackedWidget()
         self.tab_basic = self._create_basic_tab()
-        self.tab_widget.addTab(self.tab_basic, "基本信息")
-
         self.tab_video = self._create_video_tab()
-        self.tab_widget.addTab(self.tab_video, "视频配置")
-
         self.tab_transition = self._create_transition_tab()
-        self.tab_widget.addTab(self.tab_transition, "过渡效果")
-
         self.tab_overlay = self._create_overlay_tab()
-        self.tab_widget.addTab(self.tab_overlay, "叠加UI")
+
+        self.section_stack.addWidget(self._wrap_scroll_page(self.tab_basic))
+        self.section_stack.addWidget(self._wrap_scroll_page(self.tab_video))
+        self.section_stack.addWidget(self._wrap_scroll_page(self.tab_transition))
+        self.section_stack.addWidget(self._wrap_scroll_page(self.tab_overlay))
+        root.addWidget(self.section_stack, 1)
+
+        # 底部常驻操作栏（任何标签页均可见可点击）
+        self.actions_bar = SimpleCardWidget()
+        act_lay = QVBoxLayout(self.actions_bar)
+        act_lay.setContentsMargins(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM)
+        act_lay.setSpacing(SPACE_SM)
+
+        top_btns = QHBoxLayout()
+        top_btns.setContentsMargins(0, 0, 0, 0)
+        top_btns.setSpacing(SPACE_SM)
+        self.btn_validate = PushButton(FluentIcon.ACCEPT, "验证配置")
+        self.btn_validate.setToolTip("验证配置是否有效 (Ctrl+T)")
+        self.btn_export = PushButton(FluentIcon.DOWNLOAD, "导出素材")
+        self.btn_export.setToolTip("导出素材文件 (Ctrl+E)")
+        top_btns.addWidget(self.btn_validate, 1)
+        top_btns.addWidget(self.btn_export, 1)
+        act_lay.addLayout(top_btns)
+
+        self.btn_remote_upload = PrimaryPushButton(FluentIcon.CLOUD, "导出并直推通行证")
+        self.btn_remote_upload.setToolTip("导出素材包并通过 Go Sidecar EPM 直推至电子通行证")
+        act_lay.addWidget(self.btn_remote_upload)
+
+        root.addWidget(self.actions_bar)
 
         self.setMinimumWidth(380)
         self.setMaximumWidth(500)
-        self.scroller.setWidget(self.tab_widget)
+        self._switch_section(0)
 
-    def _create_scroll_area(self, widget: QWidget) -> ScrollArea:
-        """创建滚动区域"""
-        scroll = ScrollArea()
+    def _switch_section(self, idx: int) -> None:
+        keys = ("basic", "video", "transition", "overlay")
+        idx = max(0, min(len(keys) - 1, int(idx)))
+        self.section_stack.setCurrentIndex(idx)
+        self.section_seg.setCurrentItem(keys[idx])
+
+    @staticmethod
+    def _wrap_scroll_page(widget: QWidget) -> QScrollArea:
+        scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(widget)
-        widget.layout().setContentsMargins(8, 8, 8, 8)
         return scroll
 
     def _create_basic_tab(self) -> QWidget:
         """创建基本信息选项卡"""
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(8)
+        layout.setContentsMargins(2, 4, 6, 8)
+        layout.setSpacing(SPACE_SM)
 
         group_uuid = FluentGroupBox("UUID")
         uuid_layout = QHBoxLayout()
@@ -162,7 +214,7 @@ class ConfigPanel(QWidget):
         for screen in RESOLUTION_SPECS:
             desc = RESOLUTION_SPECS[screen].get("description", screen)
             self.combo_screen.addItem(desc, userData=screen)
-        self.combo_screen.setToolTip("选择目标分辨率")
+        self.combo_screen.setToolTip("选择目标屏幕分辨率")
         info_layout.addRow("分辨率:", self.combo_screen)
 
         group_info.addLayout(info_layout)
@@ -188,13 +240,10 @@ class ConfigPanel(QWidget):
 
     def _create_video_tab(self) -> QWidget:
         """创建视频配置选项卡"""
-        from PyQt6.QtWidgets import QButtonGroup
-        from qfluentwidgets import RadioButton, BodyLabel
-
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(8)
+        layout.setContentsMargins(2, 4, 6, 8)
+        layout.setSpacing(SPACE_SM)
 
         group_loop = FluentGroupBox("循环视频 (必选)")
         loop_main_layout = QVBoxLayout()
@@ -205,7 +254,7 @@ class ConfigPanel(QWidget):
         self.radio_loop_image = RadioButton("图片")
         self.radio_loop_image.setToolTip("使用静态图片作为循环背景")
         self.radio_loop_video.setChecked(True)
-        self.loop_mode_group = QButtonGroup()
+        self.loop_mode_group = QButtonGroup(self)
         self.loop_mode_group.addButton(self.radio_loop_video, 0)
         self.loop_mode_group.addButton(self.radio_loop_image, 1)
         mode_layout.addWidget(BodyLabel("模式:"))
@@ -244,9 +293,6 @@ class ConfigPanel(QWidget):
         intro_layout.addRow("文件:", intro_file_layout)
 
         self.spin_intro_duration = SpinBox()
-        # Widened from 30s: legitimately longer intros were silently clamped to
-        # the max on load (QSpinBox.setValue clamps to [min,max]) and the clamped
-        # value was then written back on the next edit. 600s stays under INT_MAX µs.
         self.spin_intro_duration.setRange(0, 600000000)
         self.spin_intro_duration.setSingleStep(100000)
         self.spin_intro_duration.setSuffix(" 微秒")
@@ -266,8 +312,8 @@ class ConfigPanel(QWidget):
         """创建过渡效果选项卡"""
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(8)
+        layout.setContentsMargins(2, 4, 6, 8)
+        layout.setSpacing(SPACE_SM)
 
         group_in = FluentGroupBox("进入过渡 (transition_in)")
         in_layout = QFormLayout()
@@ -355,36 +401,35 @@ class ConfigPanel(QWidget):
         return widget
 
     def _create_overlay_tab(self) -> QWidget:
-        """创建叠加UI选项卡"""
+        """创建叠加UI选项卡（支持固件全部 12 套模板 + 异格干员双输入 + 多二游 13 字段表单）。"""
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(8)
+        layout.setContentsMargins(2, 4, 6, 8)
+        layout.setSpacing(SPACE_SM)
 
-        group_type = FluentGroupBox("叠加类型")
+        group_type = FluentGroupBox("叠加 UI 模板")
         type_layout = QFormLayout()
 
         self.combo_overlay_type = ComboBox()
         for t in OVERLAY_TYPES:
-            self.combo_overlay_type.addItem(t, userData=t)
-        self.combo_overlay_type.setToolTip("叠加UI类型: none/arknights/image")
-        type_layout.addRow("类型:", self.combo_overlay_type)
+            label = OVERLAY_TYPE_LABELS.get(t, t)
+            self.combo_overlay_type.addItem(label, userData=t)
+        self.combo_overlay_type.setToolTip("选择通行证叠加 UI 模板（完整对齐固件 operators.c）")
+        type_layout.addRow("模板:", self.combo_overlay_type)
         group_type.addLayout(type_layout)
         layout.addWidget(group_type)
 
-        # 使用QStackedWidget避免布局抖动
         self.overlay_stack = QStackedWidget()
 
-        # 无叠加时的占位widget (index 0)
-        empty_widget = QWidget()
-        self.overlay_stack.addWidget(empty_widget)
+        # Index 0: 无叠加占位
+        self.overlay_stack.addWidget(QWidget())
 
-        # Arknights选项 (index 1)
+        # Index 1: 明日方舟 / 终末地选项 (arknights / endfield)
         self.arknights_widget = QWidget()
         ark_main_layout = QVBoxLayout(self.arknights_widget)
         ark_main_layout.setContentsMargins(0, 0, 0, 0)
 
-        self.group_arknights = FluentGroupBox("明日方舟模板选项")
+        self.group_arknights = FluentGroupBox("明日方舟 / 终末地通行证选项")
         ark_layout = QFormLayout()
 
         self.spin_ark_appear = SpinBox()
@@ -395,25 +440,34 @@ class ConfigPanel(QWidget):
 
         self.edit_ark_name = LineEdit()
         self.edit_ark_name.setText("OPERATOR")
-        self.edit_ark_name.setToolTip("干员名称，显示在UI顶部")
-        ark_layout.addRow("干员名称:", self.edit_ark_name)
+        self.edit_ark_name.setPlaceholderText("如 LAPPLAND / AMIYA")
+        self.edit_ark_name.setToolTip("干员主代号，显示在UI大号字体区域")
+        ark_layout.addRow("干员主代号:", self.edit_ark_name)
+
+        self.edit_ark_epithet = LineEdit()
+        self.edit_ark_epithet.setPlaceholderText("可选，如 THE DECADENZA 或 UNCHAINED")
+        self.edit_ark_epithet.setToolTip("异格干员定语（留空为普通干员）")
+        ark_layout.addRow("异格定语(可选):", self.edit_ark_epithet)
+
+        self.lbl_ark_alter_hint = CaptionLabel(
+            "留空为普通干员；填写如 THE DECADENZA 或任意自定义定语将自动触发固件双字号底对齐排版"
+        )
+        self.lbl_ark_alter_hint.setWordWrap(True)
+        ark_layout.addRow("", self.lbl_ark_alter_hint)
+
+        self.chk_ark_opaque_panel = CheckBox("不透明信息面板 (opaque_panel)")
+        self.chk_ark_opaque_panel.setToolTip("仅终末地 (endfield) 生效：启用纯色不透明底部信息面板")
+        self.chk_ark_opaque_panel.setVisible(False)
+        ark_layout.addRow("", self.chk_ark_opaque_panel)
 
         self.edit_ark_top_left_rhodes = LineEdit()
-        self.edit_ark_top_left_rhodes.setPlaceholderText(
-            "可选，非空时替代默认Rhodes Logo"
-        )
-        self.edit_ark_top_left_rhodes.setToolTip(
-            "左上角自定义文字（旋转90°竖排显示），留空使用默认图片"
-        )
+        self.edit_ark_top_left_rhodes.setPlaceholderText("可选，非空时替代默认Rhodes Logo")
+        self.edit_ark_top_left_rhodes.setToolTip("左上角自定义文字（旋转90°竖排显示），留空使用默认图片")
         ark_layout.addRow("左上角文字:", self.edit_ark_top_left_rhodes)
 
         self.edit_ark_top_right_bar_text = LineEdit()
-        self.edit_ark_top_right_bar_text.setPlaceholderText(
-            "可选，非空时覆盖右上栏文字"
-        )
-        self.edit_ark_top_right_bar_text.setToolTip(
-            "右上角栏自定义文字（旋转90°竖排显示）"
-        )
+        self.edit_ark_top_right_bar_text.setPlaceholderText("可选，非空时覆盖右上栏文字")
+        self.edit_ark_top_right_bar_text.setToolTip("右上角栏自定义文字（旋转90°竖排显示）")
         ark_layout.addRow("右上栏文字:", self.edit_ark_top_right_bar_text)
 
         self.edit_ark_code = LineEdit()
@@ -421,14 +475,22 @@ class ConfigPanel(QWidget):
         self.edit_ark_code.setToolTip("干员代号，显示在名称下方")
         ark_layout.addRow("干员代号:", self.edit_ark_code)
 
+        barcode_layout = QHBoxLayout()
+        barcode_layout.setSpacing(SPACE_XS)
         self.edit_ark_barcode = LineEdit()
-        self.edit_ark_barcode.setText("OPERATOR - ARKNIGHTS")
-        self.edit_ark_barcode.setToolTip("条码下方的文本")
-        ark_layout.addRow("条码文本:", self.edit_ark_barcode)
+        self.edit_ark_barcode.setText("ARKNIGHTS - UNK0")
+        self.edit_ark_barcode.setToolTip("条码右侧编号文本（官方正序如 ARKNIGHTS - SR04）")
+        self.btn_sync_barcode = PushButton("同步代号")
+        self.btn_sync_barcode.setToolTip("将上方「干员代号」一键同步至条码文本")
+        barcode_layout.addWidget(self.edit_ark_barcode, 1)
+        barcode_layout.addWidget(self.btn_sync_barcode)
+        ark_layout.addRow("条码文本:", barcode_layout)
 
         self.edit_ark_aux = TextEdit()
         self.edit_ark_aux.setMaximumHeight(60)
-        self.edit_ark_aux.setPlainText("Operator of Rhodes Island")
+        self.edit_ark_aux.setPlainText(
+            "Operator of Rhodes Island\nUndefined/Rhodes Island\n Hypergryph"
+        )
         self.edit_ark_aux.setToolTip("辅助描述文本")
         self.edit_ark_aux.setAcceptRichText(False)
         ark_layout.addRow("辅助文本:", self.edit_ark_aux)
@@ -475,18 +537,18 @@ class ConfigPanel(QWidget):
         self.btn_clear_logo.setToolTip("清除Logo")
         logo_layout.addWidget(self.btn_clear_logo)
         ark_layout.addRow("Logo:", logo_layout)
-        self.group_arknights.addLayout(ark_layout)
 
+        self.group_arknights.addLayout(ark_layout)
         ark_main_layout.addWidget(self.group_arknights)
         ark_main_layout.addStretch()
         self.overlay_stack.addWidget(self.arknights_widget)
 
-        # Image叠加选项 (index 2)
+        # Index 2: 图片 / 蔚蓝档案叠加选项 (image / bluearchive)
         self.image_widget = QWidget()
         img_main_layout = QVBoxLayout(self.image_widget)
         img_main_layout.setContentsMargins(0, 0, 0, 0)
 
-        self.group_image_overlay = FluentGroupBox("图片叠加选项")
+        self.group_image_overlay = FluentGroupBox("图片 / 学园通行证叠加选项")
         img_layout = QFormLayout()
 
         self.spin_img_appear = SpinBox()
@@ -498,7 +560,7 @@ class ConfigPanel(QWidget):
         self.spin_img_duration = SpinBox()
         self.spin_img_duration.setRange(0, 600000000)
         self.spin_img_duration.setValue(0)
-        self.spin_img_duration.setToolTip("图片叠加持续时间(微秒)")
+        self.spin_img_duration.setToolTip("图片叠加持续时间(微秒，0 表示一直显示)")
         img_layout.addRow("持续时间(微秒):", self.spin_img_duration)
 
         image_layout = QHBoxLayout()
@@ -516,29 +578,101 @@ class ConfigPanel(QWidget):
         img_main_layout.addStretch()
         self.overlay_stack.addWidget(self.image_widget)
 
+        # Index 3: 多二游通用通行证表单 (PassProfileOverlayOptions 全部 13 字段)
+        self.profile_widget = QWidget()
+        prof_main_layout = QVBoxLayout(self.profile_widget)
+        prof_main_layout.setContentsMargins(0, 0, 0, 0)
+
+        self.group_profile = FluentGroupBox("多二游通用通行证选项 (pass_profile_t)")
+        prof_layout = QFormLayout()
+
+        self.spin_prof_appear = SpinBox()
+        self.spin_prof_appear.setRange(0, 600000000)
+        self.spin_prof_appear.setValue(100000)
+        self.spin_prof_appear.setToolTip("叠加UI出现时间(微秒)")
+        prof_layout.addRow("出现时间(微秒):", self.spin_prof_appear)
+
+        self.edit_prof_name = LineEdit()
+        self.edit_prof_name.setPlaceholderText("角色名称 (留空回退顶层素材名)")
+        prof_layout.addRow("角色名称:", self.edit_prof_name)
+
+        self.edit_prof_alias = LineEdit()
+        self.edit_prof_alias.setPlaceholderText("英文名 / 别名 / 副名")
+        prof_layout.addRow("别名/副名:", self.edit_prof_alias)
+
+        self.edit_prof_group = LineEdit()
+        self.edit_prof_group.setPlaceholderText("所属阵营 / 学院 / 乐队 / 组织")
+        prof_layout.addRow("所属阵营:", self.edit_prof_group)
+
+        self.edit_prof_role = LineEdit()
+        self.edit_prof_role.setPlaceholderText("命途 / 元素 / 属性 / 职阶定位")
+        prof_layout.addRow("职阶/定位:", self.edit_prof_role)
+
+        self.edit_prof_tag = LineEdit()
+        self.edit_prof_tag.setPlaceholderText("短标签 / 称号")
+        prof_layout.addRow("标签:", self.edit_prof_tag)
+
+        self.edit_prof_code = LineEdit()
+        self.edit_prof_code.setPlaceholderText("编号 / 代号")
+        prof_layout.addRow("编号:", self.edit_prof_code)
+
+        self.edit_prof_quote = LineEdit()
+        self.edit_prof_quote.setPlaceholderText("角色台词 / 格言")
+        prof_layout.addRow("台词/格言:", self.edit_prof_quote)
+
+        self.edit_prof_detail = TextEdit()
+        self.edit_prof_detail.setMaximumHeight(60)
+        self.edit_prof_detail.setPlaceholderText("补充详情说明")
+        self.edit_prof_detail.setAcceptRichText(False)
+        prof_layout.addRow("补充详情:", self.edit_prof_detail)
+
+        self.spin_prof_rating = SpinBox()
+        self.spin_prof_rating.setRange(0, 5)
+        self.spin_prof_rating.setValue(0)
+        self.spin_prof_rating.setToolTip("星级/评级 (0~5，0 表示不显示星级)")
+        prof_layout.addRow("星级/评级:", self.spin_prof_rating)
+
+        prof_color_row = QHBoxLayout()
+        self.edit_prof_color = LineEdit()
+        self.edit_prof_color.setText("#23ADE5")
+        self.btn_prof_color = PushButton("选择颜色")
+        prof_color_row.addWidget(self.edit_prof_color)
+        prof_color_row.addWidget(self.btn_prof_color)
+        prof_layout.addRow("主题色:", prof_color_row)
+
+        prof_icon_row = QHBoxLayout()
+        self.edit_prof_icon = LineEdit()
+        self.edit_prof_icon.setPlaceholderText("可选，图标文件")
+        self.edit_prof_icon.setReadOnly(True)
+        self.btn_prof_icon = PushButton("选择...")
+        self.btn_clear_prof_icon = PushButton("清除")
+        prof_icon_row.addWidget(self.edit_prof_icon)
+        prof_icon_row.addWidget(self.btn_prof_icon)
+        prof_icon_row.addWidget(self.btn_clear_prof_icon)
+        prof_layout.addRow("图标:", prof_icon_row)
+
+        prof_logo_row = QHBoxLayout()
+        self.edit_prof_logo = LineEdit()
+        self.edit_prof_logo.setPlaceholderText("可选，阵营/游戏 Logo")
+        self.edit_prof_logo.setReadOnly(True)
+        self.btn_prof_logo = PushButton("选择...")
+        self.btn_clear_prof_logo = PushButton("清除")
+        prof_logo_row.addWidget(self.edit_prof_logo)
+        prof_logo_row.addWidget(self.btn_prof_logo)
+        prof_logo_row.addWidget(self.btn_clear_prof_logo)
+        prof_layout.addRow("Logo:", prof_logo_row)
+
+        self.group_profile.addLayout(prof_layout)
+        prof_main_layout.addWidget(self.group_profile)
+        prof_main_layout.addStretch()
+        self.overlay_stack.addWidget(self.profile_widget)
+
         layout.addWidget(self.overlay_stack)
-
-        group_actions = FluentGroupBox("操作")
-        actions_layout = QVBoxLayout()
-
-        self.btn_validate = PrimaryPushButton("验证配置")
-        self.btn_validate.setToolTip("验证配置是否有效 (Ctrl+T)")
-        actions_layout.addWidget(self.btn_validate)
-
-        self.btn_export = PrimaryPushButton("导出素材")
-        self.btn_export.setToolTip("导出素材文件 (Ctrl+E)")
-        actions_layout.addWidget(self.btn_export)
-        group_actions.addLayout(actions_layout)
-        layout.addWidget(group_actions)
-
-        self.btn_remote_upload = PrimaryPushButton("一键上传")
-        actions_layout.addWidget(self.btn_remote_upload)
-
         layout.addStretch()
         return widget
 
     def _connect_signals(self):
-        """连接信号"""
+        """连接全部控件变更与动作信号。"""
         self.btn_new_uuid.clicked.connect(lambda: self._on_new_uuid())
         self.edit_name.textChanged.connect(self._on_config_changed)
         self.edit_description.textChanged.connect(self._on_config_changed)
@@ -549,7 +683,6 @@ class ConfigPanel(QWidget):
 
         self.edit_loop_file.textChanged.connect(self._on_config_changed)
         self.btn_browse_loop.clicked.connect(lambda: self._browse_loop())
-        # 使用 buttonClicked 信号避免 toggled 触发两次的问题
         self.loop_mode_group.buttonClicked.connect(self._on_loop_mode_changed)
         self.check_intro_enabled.stateChanged.connect(self._on_config_changed)
         self.edit_intro_file.textChanged.connect(self._on_config_changed)
@@ -577,10 +710,13 @@ class ConfigPanel(QWidget):
         )
         self.spin_ark_appear.valueChanged.connect(self._on_config_changed)
         self.edit_ark_name.textChanged.connect(self._on_config_changed)
+        self.edit_ark_epithet.textChanged.connect(self._on_config_changed)
+        self.chk_ark_opaque_panel.stateChanged.connect(self._on_config_changed)
         self.edit_ark_top_left_rhodes.textChanged.connect(self._on_config_changed)
         self.edit_ark_top_right_bar_text.textChanged.connect(self._on_config_changed)
         self.edit_ark_code.textChanged.connect(self._on_config_changed)
         self.edit_ark_barcode.textChanged.connect(self._on_config_changed)
+        self.btn_sync_barcode.clicked.connect(self._on_sync_barcode_from_code)
         self.edit_ark_aux.textChanged.connect(self._on_config_changed)
         self.edit_ark_staff.textChanged.connect(self._on_config_changed)
         self.edit_ark_color.textChanged.connect(self._on_config_changed)
@@ -597,20 +733,37 @@ class ConfigPanel(QWidget):
         self.edit_img_overlay.textChanged.connect(self._on_config_changed)
         self.btn_img_overlay.clicked.connect(lambda: self._on_select_img_overlay())
 
+        # 多二游通用通行证 13 字段信号
+        self.spin_prof_appear.valueChanged.connect(self._on_config_changed)
+        self.edit_prof_name.textChanged.connect(self._on_config_changed)
+        self.edit_prof_alias.textChanged.connect(self._on_config_changed)
+        self.edit_prof_group.textChanged.connect(self._on_config_changed)
+        self.edit_prof_role.textChanged.connect(self._on_config_changed)
+        self.edit_prof_tag.textChanged.connect(self._on_config_changed)
+        self.edit_prof_code.textChanged.connect(self._on_config_changed)
+        self.edit_prof_quote.textChanged.connect(self._on_config_changed)
+        self.edit_prof_detail.textChanged.connect(self._on_config_changed)
+        self.spin_prof_rating.valueChanged.connect(self._on_config_changed)
+        self.edit_prof_color.textChanged.connect(self._on_config_changed)
+        self.btn_prof_color.clicked.connect(
+            lambda: self._pick_color(self.edit_prof_color)
+        )
+        self.btn_prof_icon.clicked.connect(lambda: self._on_select_prof_icon())
+        self.btn_clear_prof_icon.clicked.connect(lambda: self._on_clear_prof_icon())
+        self.btn_prof_logo.clicked.connect(lambda: self._on_select_prof_logo())
+        self.btn_clear_prof_logo.clicked.connect(lambda: self._on_clear_prof_logo())
+
         self.btn_validate.clicked.connect(self.validate_requested.emit)
         self.btn_export.clicked.connect(self.export_requested.emit)
         self.btn_remote_upload.clicked.connect(self.remote_upload_requested.emit)
 
     def set_config(self, config: EPConfig, base_dir: str = ""):
-        """设置配置"""
+        """设置配置到 UI 控件（严格隔离跨项目残值）。"""
         self._config = config
         self._base_dir = base_dir
         self._updating = True
 
         try:
-            # 先无条件把过渡/叠加子控件重置为默认值。下面的按需应用只在
-            # "配置里有值"时写控件——不重置的话,上一个项目留下的残值会在
-            # 本项目下一次 update_config_from_ui 时被写进配置(跨项目污染)。
             self._reset_transition_and_overlay_widgets()
 
             self.edit_uuid.setText(config.uuid)
@@ -631,6 +784,9 @@ class ConfigPanel(QWidget):
             self.check_intro_enabled.setChecked(config.intro.enabled)
             self.edit_intro_file.setText(config.intro.file)
             self.spin_intro_duration.setValue(config.intro.duration)
+            self.label_intro_seconds.setText(
+                f"= {microseconds_to_seconds(config.intro.duration):.1f} 秒"
+            )
 
             if config.transition_in.type != TransitionType.NONE:
                 index = self.combo_trans_in_type.findData(
@@ -649,7 +805,6 @@ class ConfigPanel(QWidget):
                         config.transition_in.options.image or ""
                     )
                     if config.transition_in.options.image and self._base_dir:
-                        # 优先加载原始图片（_src 文件）用于裁切编辑
                         src_path = self._find_transition_src(self._base_dir, "in")
                         abs_path = src_path or os.path.join(
                             self._base_dir, config.transition_in.options.image
@@ -674,7 +829,6 @@ class ConfigPanel(QWidget):
                         config.transition_loop.options.image or ""
                     )
                     if config.transition_loop.options.image and self._base_dir:
-                        # 优先加载原始图片（_src 文件）用于裁切编辑
                         src_path = self._find_transition_src(self._base_dir, "loop")
                         abs_path = src_path or os.path.join(
                             self._base_dir, config.transition_loop.options.image
@@ -689,7 +843,12 @@ class ConfigPanel(QWidget):
             if config.overlay.arknights_options:
                 opts = config.overlay.arknights_options
                 self.spin_ark_appear.setValue(opts.appear_time)
-                self.edit_ark_name.setText(opts.operator_name)
+                main_name, epithet = ArknightsOverlayOptions.split_alter_name(
+                    opts.operator_name
+                )
+                self.edit_ark_name.setText(main_name)
+                self.edit_ark_epithet.setText(epithet)
+                self.chk_ark_opaque_panel.setChecked(bool(opts.opaque_panel))
                 self.edit_ark_top_left_rhodes.setText(opts.top_left_rhodes or "")
                 self.edit_ark_top_right_bar_text.setText(opts.top_right_bar_text or "")
                 self.edit_ark_code.setText(opts.operator_code)
@@ -706,7 +865,23 @@ class ConfigPanel(QWidget):
                 self.spin_img_duration.setValue(opts.duration)
                 self.edit_img_overlay.setText(opts.image or "")
 
-            self._on_overlay_type_changed()
+            if config.overlay.profile_options:
+                po = config.overlay.profile_options
+                self.spin_prof_appear.setValue(po.appear_time)
+                self.edit_prof_name.setText(po.name)
+                self.edit_prof_alias.setText(po.alias)
+                self.edit_prof_group.setText(po.group)
+                self.edit_prof_role.setText(po.role)
+                self.edit_prof_tag.setText(po.tag)
+                self.edit_prof_code.setText(po.code)
+                self.edit_prof_quote.setText(po.quote)
+                self.edit_prof_detail.setPlainText(po.detail)
+                self.spin_prof_rating.setValue(max(0, min(5, int(po.rating))))
+                self.edit_prof_color.setText(po.color or "#23ADE5")
+                self.edit_prof_icon.setText(po.icon or "")
+                self.edit_prof_logo.setText(po.logo or "")
+
+            self._apply_overlay_stack_visibility()
 
         finally:
             self._updating = False
@@ -727,6 +902,8 @@ class ConfigPanel(QWidget):
         ark = ArknightsOverlayOptions()
         self.spin_ark_appear.setValue(ark.appear_time)
         self.edit_ark_name.setText(ark.operator_name)
+        self.edit_ark_epithet.setText("")
+        self.chk_ark_opaque_panel.setChecked(False)
         self.edit_ark_top_left_rhodes.setText("")
         self.edit_ark_top_right_bar_text.setText("")
         self.edit_ark_code.setText(ark.operator_code)
@@ -741,6 +918,21 @@ class ConfigPanel(QWidget):
         self.spin_img_appear.setValue(img.appear_time)
         self.spin_img_duration.setValue(img.duration)
         self.edit_img_overlay.setText("")
+
+        prof = PassProfileOverlayOptions()
+        self.spin_prof_appear.setValue(prof.appear_time)
+        self.edit_prof_name.setText("")
+        self.edit_prof_alias.setText("")
+        self.edit_prof_group.setText("")
+        self.edit_prof_role.setText("")
+        self.edit_prof_tag.setText("")
+        self.edit_prof_code.setText("")
+        self.edit_prof_quote.setText("")
+        self.edit_prof_detail.setPlainText("")
+        self.spin_prof_rating.setValue(0)
+        self.edit_prof_color.setText(prof.color)
+        self.edit_prof_icon.setText("")
+        self.edit_prof_logo.setText("")
 
     def get_config(self) -> Optional[EPConfig]:
         """获取配置"""
@@ -796,12 +988,15 @@ class ConfigPanel(QWidget):
             self._config.transition_loop = Transition()
 
         overlay_type = OverlayType.from_string(self.combo_overlay_type.currentData())
-        if overlay_type == OverlayType.ARKNIGHTS:
+        if overlay_type in ARKNIGHTS_FAMILY_OVERLAY_TYPES:
+            composed_name = ArknightsOverlayOptions.compose_alter_name(
+                self.edit_ark_name.text(), self.edit_ark_epithet.text()
+            )
             self._config.overlay = Overlay(
                 type=overlay_type,
                 arknights_options=ArknightsOverlayOptions(
                     appear_time=self.spin_ark_appear.value(),
-                    operator_name=self.edit_ark_name.text(),
+                    operator_name=composed_name,
                     top_left_rhodes=self.edit_ark_top_left_rhodes.text(),
                     top_right_bar_text=self.edit_ark_top_right_bar_text.text(),
                     operator_code=self.edit_ark_code.text(),
@@ -811,15 +1006,39 @@ class ConfigPanel(QWidget):
                     color=self.edit_ark_color.text(),
                     operator_class_icon=self.edit_ark_class_icon.text(),
                     logo=self.edit_ark_logo.text(),
+                    opaque_panel=(
+                        self.chk_ark_opaque_panel.isChecked()
+                        if overlay_type == OverlayType.ENDFIELD
+                        else False
+                    ),
                 ),
             )
-        elif overlay_type == OverlayType.IMAGE:
+        elif overlay_type in IMAGE_FAMILY_OVERLAY_TYPES:
             self._config.overlay = Overlay(
                 type=overlay_type,
                 image_options=ImageOverlayOptions(
                     appear_time=self.spin_img_appear.value(),
                     duration=self.spin_img_duration.value(),
                     image=self.edit_img_overlay.text(),
+                ),
+            )
+        elif overlay_type in PROFILE_OVERLAY_TYPES:
+            self._config.overlay = Overlay(
+                type=overlay_type,
+                profile_options=PassProfileOverlayOptions(
+                    appear_time=self.spin_prof_appear.value(),
+                    name=self.edit_prof_name.text(),
+                    alias=self.edit_prof_alias.text(),
+                    group=self.edit_prof_group.text(),
+                    role=self.edit_prof_role.text(),
+                    tag=self.edit_prof_tag.text(),
+                    code=self.edit_prof_code.text(),
+                    quote=self.edit_prof_quote.text(),
+                    detail=self.edit_prof_detail.toPlainText(),
+                    rating=self.spin_prof_rating.value(),
+                    color=self.edit_prof_color.text() or "#23ADE5",
+                    icon=self.edit_prof_icon.text(),
+                    logo=self.edit_prof_logo.text(),
                 ),
             )
         else:
@@ -845,17 +1064,35 @@ class ConfigPanel(QWidget):
         self.label_intro_seconds.setText(f"= {seconds:.1f} 秒")
         self._on_config_changed()
 
+    def _on_sync_barcode_from_code(self):
+        """一键将干员代号同步填入条码文本（官方正序）。"""
+        code = self.edit_ark_code.text().strip()
+        if code:
+            self.edit_ark_barcode.setText(code)
+
+    def _apply_overlay_stack_visibility(self) -> None:
+        raw = str(self.combo_overlay_type.currentData() or "none")
+        ov_type = OverlayType.from_string(raw)
+
+        if ov_type in ARKNIGHTS_FAMILY_OVERLAY_TYPES:
+            index = 1
+            self.chk_ark_opaque_panel.setVisible(ov_type == OverlayType.ENDFIELD)
+        elif ov_type in IMAGE_FAMILY_OVERLAY_TYPES:
+            index = 2
+            self.chk_ark_opaque_panel.setVisible(False)
+        elif ov_type in PROFILE_OVERLAY_TYPES:
+            index = 3
+            self.chk_ark_opaque_panel.setVisible(False)
+        else:
+            index = 0
+            self.chk_ark_opaque_panel.setVisible(False)
+
+        self.overlay_stack.setCurrentIndex(index)
+        self.overlay_stack.setVisible(ov_type != OverlayType.NONE)
+
     def _on_overlay_type_changed(self):
         """叠加类型变更"""
-        overlay_type = self.combo_overlay_type.currentData()
-
-        # 使用QStackedWidget切换，避免布局抖动
-        index = {"none": 0, "arknights": 1, "image": 2}.get(overlay_type, 0)
-        self.overlay_stack.setCurrentIndex(index)
-
-        # 修改可见性 在none时不显示
-        self.overlay_stack.setVisible(overlay_type != "none")
-
+        self._apply_overlay_stack_visibility()
         self._on_config_changed()
 
     def _browse_icon(self):
@@ -866,7 +1103,7 @@ class ConfigPanel(QWidget):
         if path:
             if self._base_dir:
                 filename = os.path.basename(path)
-                name, ext = os.path.splitext(filename)
+                _, ext = os.path.splitext(filename)
                 dest_path = os.path.join(self._base_dir, f"icon{ext}")
 
                 if os.path.exists(dest_path) and not os.path.samefile(path, dest_path):
@@ -880,7 +1117,7 @@ class ConfigPanel(QWidget):
                 ):
                     try:
                         shutil.copy2(path, dest_path)
-                    except Exception as e:
+                    except Exception:
                         self.edit_icon.setText(path)
                         return
 
@@ -905,32 +1142,20 @@ class ConfigPanel(QWidget):
                 self.edit_loop_file.setText(rel_path)
             else:
                 self.edit_loop_file.setText(path)
-            # 发送选择信号用于预览（使用原始绝对路径，确保预览能加载）
             if self.radio_loop_image.isChecked():
-                self.loop_image_selected.emit(path)  # 图片模式
+                self.loop_image_selected.emit(path)
             else:
-                self.video_file_selected.emit(path)  # 视频模式
+                self.video_file_selected.emit(path)
 
     def _on_loop_mode_changed(self, button=None):
-        """循环模式变更
-
-        Args:
-            button: 被点击的按钮（来自 QButtonGroup.buttonClicked 信号，可选）
-        """
-        # 防止在配置加载期间触发
+        """循环模式变更"""
         if self._updating:
             return
 
         is_image = self.radio_loop_image.isChecked()
-        if is_image:
-            self.edit_loop_file.setPlaceholderText("loop.png")
-        else:
-            self.edit_loop_file.setPlaceholderText("loop.mp4")
-
+        self.edit_loop_file.setPlaceholderText("loop.png" if is_image else "loop.mp4")
         self.edit_loop_file.clear()
-
         self.loop_mode_changed.emit(is_image)
-
         self._on_config_changed()
 
     def _browse_intro(self):
@@ -944,7 +1169,6 @@ class ConfigPanel(QWidget):
                 self.edit_intro_file.setText(rel_path)
             else:
                 self.edit_intro_file.setText(path)
-            # 发送选择信号用于预览（使用原始绝对路径）
             self.intro_video_selected.emit(path)
 
     def _pick_color(self, edit: LineEdit):
@@ -988,17 +1212,38 @@ class ConfigPanel(QWidget):
         self.edit_ark_logo.clear()
         self._on_config_changed()
 
+    def _on_select_prof_icon(self):
+        """选择多二游通行证图标"""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "选择通行证图标", self._base_dir, "图片文件 (*.png *.jpg *.jpeg *.bmp)"
+        )
+        if file_path:
+            rel_path = self._copy_to_project_dir(file_path, "pass_icon")
+            if rel_path:
+                self.edit_prof_icon.setText(rel_path)
+                self._on_config_changed()
+
+    def _on_clear_prof_icon(self):
+        self.edit_prof_icon.clear()
+        self._on_config_changed()
+
+    def _on_select_prof_logo(self):
+        """选择多二游通行证 Logo"""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "选择通行证 Logo", self._base_dir, "图片文件 (*.png *.jpg *.jpeg *.bmp)"
+        )
+        if file_path:
+            rel_path = self._copy_to_project_dir(file_path, "pass_logo")
+            if rel_path:
+                self.edit_prof_logo.setText(rel_path)
+                self._on_config_changed()
+
+    def _on_clear_prof_logo(self):
+        self.edit_prof_logo.clear()
+        self._on_config_changed()
+
     def _copy_to_project_dir(self, src_path: str, base_name: str) -> str:
-        """
-        将文件复制到项目目录
-
-        Args:
-            src_path: 源文件路径
-            base_name: 目标文件基础名称
-
-        Returns:
-            相对路径，失败返回空字符串
-        """
+        """将文件复制到项目目录并返回相对路径。"""
         if not self._base_dir:
             return src_path
 
@@ -1024,11 +1269,7 @@ class ConfigPanel(QWidget):
 
     @staticmethod
     def _find_transition_src(base_dir: str, trans_type: str):
-        """查找过渡图片的原始源文件（_src 文件）
-
-        Returns:
-            绝对路径或 None
-        """
+        """查找过渡图片的原始源文件（_src 文件）。"""
         import glob
 
         pattern = os.path.join(base_dir, f"trans_{trans_type}_src.*")
@@ -1046,16 +1287,10 @@ class ConfigPanel(QWidget):
             self._process_transition_image(file_path, trans_type)
 
     def _process_transition_image(self, file_path: str, trans_type: str):
-        """处理过渡图片文件（从浏览按钮或拖拽调用）
-
-        Args:
-            file_path: 图片文件绝对路径
-            trans_type: 过渡类型（"in" 或 "loop"）
-        """
+        """处理过渡图片文件（从浏览按钮或拖拽调用）。"""
         if not file_path or not self._base_dir:
             return
         from PyQt6.QtWidgets import QApplication
-        from PyQt6.QtCore import Qt
         from core.image_processor import ImageProcessor
 
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -1064,7 +1299,6 @@ class ConfigPanel(QWidget):
             if img is None:
                 return
 
-            # 保存原始图片供裁切编辑，同时保存一份作为模拟器使用的文件
             _, ext = os.path.splitext(file_path)
             src_filename = f"trans_{trans_type}_src{ext}"
             src_path = os.path.join(self._base_dir, src_filename)

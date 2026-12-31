@@ -11,12 +11,12 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QColor, QTextCharFormat, QSyntaxHighlighter, QTextDocument
 from qfluentwidgets import (
-    TextEdit, StrongBodyLabel, CaptionLabel, setCustomStyleSheet
+    TextEdit, StrongBodyLabel, CaptionLabel
 )
 
 from config.epconfig import EPConfig
 from core.validator import EPConfigValidator, ValidationLevel
-from gui.styles import COLOR_TEXT_MUTED, COLOR_ERROR, COLOR_WARNING, COLOR_SUCCESS
+from gui.styles import SPACE_MD, SPACE_SM
 from gui.widgets.drop_overlay import DropOverlayWidget
 
 
@@ -77,26 +77,16 @@ class JsonPreviewWidget(QWidget):
         self._setup_ui()
 
     def _setup_ui(self):
-        """设置UI"""
-        # 给整个面板添加左侧分隔线，与深色预览区自然分界
+        """设置UI（继承 DESIGN.md 双主题 Token）"""
         self.setObjectName("json_preview_panel")
-        setCustomStyleSheet(
-            self,
-            "QWidget#json_preview_panel { border-left: 1px solid #e0e0e0; }",
-            "QWidget#json_preview_panel { border-left: 1px solid #3a3a3a; }"
-        )
+        self.setProperty("class", "ark-card")
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setContentsMargins(SPACE_SM, SPACE_SM, SPACE_SM, SPACE_SM)
+        layout.setSpacing(SPACE_SM)
 
-        # 标题 — 柔和背景融入面板
         title_label = StrongBodyLabel("配置预览 (JSON)")
-        setCustomStyleSheet(
-            title_label,
-            "padding: 8px 12px; background-color: #f5f5f5; border-bottom: 1px solid #e8e8e8; color: #333333;",
-            "padding: 8px 12px; background-color: #2a2a2a; border-bottom: 1px solid #3a3a3a; color: #eeeeee;"
-        )
+        title_label.setProperty("class", "sec-title")
         layout.addWidget(title_label)
 
         self.text_edit = TextEdit()
@@ -104,40 +94,33 @@ class JsonPreviewWidget(QWidget):
         self.text_edit.setAcceptDrops(False)
         self.text_edit.viewport().setAcceptDrops(False)
         self.text_edit.setFont(QFont("Consolas", 10))
-        setCustomStyleSheet(
-            self.text_edit,
-            "TextEdit { background-color: #fafafa; color: #333; border: none; padding: 10px; }",
-            "TextEdit { background-color: #1e1e1e; color: #d4d4d4; border: none; padding: 10px; }"
-        )
+        self.text_edit.setProperty("class", "ark-term")
         layout.addWidget(self.text_edit)
 
         self._highlighter = JsonSyntaxHighlighter(self.text_edit.document())
 
-        # 验证状态 — 背景更接近面板整体
         self.status_frame = QFrame()
-        setCustomStyleSheet(
-            self.status_frame,
-            "background-color: #f5f5f5; border-top: 1px solid #e8e8e8;",
-            "background-color: #252525; border-top: 1px solid #3a3a3a;"
-        )
+        self.status_frame.setProperty("class", "ark-card-sub")
         status_layout = QHBoxLayout(self.status_frame)
-        status_layout.setContentsMargins(12, 6, 12, 6)
+        status_layout.setContentsMargins(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM)
 
         self.status_icon = CaptionLabel()
         status_layout.addWidget(self.status_icon)
 
         self.status_label = CaptionLabel("未加载配置")
-        setCustomStyleSheet(self.status_label, f"color: {COLOR_TEXT_MUTED[0]};", f"color: {COLOR_TEXT_MUTED[1]};")
+        self.status_label.setProperty("class", "page-sub")
         status_layout.addWidget(self.status_label)
 
         status_layout.addStretch()
 
         self.error_count_label = CaptionLabel()
-        setCustomStyleSheet(self.error_count_label, f"color: {COLOR_ERROR[0]};", f"color: {COLOR_ERROR[1]};")
+        self.error_count_label.setProperty("class", "pill-danger")
+        self.error_count_label.hide()
         status_layout.addWidget(self.error_count_label)
 
         self.warning_count_label = CaptionLabel()
-        setCustomStyleSheet(self.warning_count_label, f"color: {COLOR_WARNING[0]};", f"color: {COLOR_WARNING[1]};")
+        self.warning_count_label.setProperty("class", "pill-warn")
+        self.warning_count_label.hide()
         status_layout.addWidget(self.warning_count_label)
 
         layout.addWidget(self.status_frame)
@@ -190,14 +173,14 @@ class JsonPreviewWidget(QWidget):
 
         if len(errors) == 0:
             self.status_icon.setText("✓")
-            setCustomStyleSheet(self.status_icon, f"color: {COLOR_SUCCESS[0]}; font-size: 16px;", f"color: {COLOR_SUCCESS[1]}; font-size: 16px;")
             self.status_label.setText("配置有效")
-            setCustomStyleSheet(self.status_label, f"color: {COLOR_SUCCESS[0]};", f"color: {COLOR_SUCCESS[1]};")
+            self.status_label.setProperty("class", "pill-ok")
         else:
             self.status_icon.setText("✗")
-            setCustomStyleSheet(self.status_icon, f"color: {COLOR_ERROR[0]}; font-size: 16px;", f"color: {COLOR_ERROR[1]}; font-size: 16px;")
             self.status_label.setText("配置无效")
-            setCustomStyleSheet(self.status_label, f"color: {COLOR_ERROR[0]};", f"color: {COLOR_ERROR[1]};")
+            self.status_label.setProperty("class", "pill-danger")
+        self.status_label.style().unpolish(self.status_label)
+        self.status_label.style().polish(self.status_label)
 
         if len(errors) > 0:
             self.error_count_label.setText(f"{len(errors)} 个错误")
@@ -205,9 +188,11 @@ class JsonPreviewWidget(QWidget):
             for r in errors:
                 tooltip_lines.append(f"• {r.field}: {r.message}")
             self.error_count_label.setToolTip("<br>".join(tooltip_lines))
+            self.error_count_label.show()
         else:
             self.error_count_label.setText("")
             self.error_count_label.setToolTip("")
+            self.error_count_label.hide()
 
         if len(warnings) > 0:
             self.warning_count_label.setText(f"{len(warnings)} 个警告")
@@ -215,9 +200,11 @@ class JsonPreviewWidget(QWidget):
             for r in warnings:
                 tooltip_lines.append(f"• {r.field}: {r.message}")
             self.warning_count_label.setToolTip("<br>".join(tooltip_lines))
+            self.warning_count_label.show()
         else:
             self.warning_count_label.setText("")
             self.warning_count_label.setToolTip("")
+            self.warning_count_label.hide()
 
     def clear(self):
         """清空预览"""

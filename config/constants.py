@@ -33,7 +33,17 @@ RESOLUTION_SPECS: Dict[str, Dict[str, Any]] = {
         "padding_side": None,
         "padding_amount": 0,
         "rotate_180": False,
-        "description": "360x640 (无黑边)"
+        "description": "360x640 (手持标准 · 推荐 30/60fps)"
+    },
+    "480x854": {
+        "width": 480,
+        "height": 854,
+        "padded_width": 480,
+        "padded_height": 854,
+        "padding_side": None,
+        "padding_amount": 0,
+        "rotate_180": False,
+        "description": "480x854 (手持中屏)"
     },
     "720x1280": {
         "width": 720,
@@ -43,7 +53,7 @@ RESOLUTION_SPECS: Dict[str, Dict[str, Any]] = {
         "padding_side": None,
         "padding_amount": 0,
         "rotate_180": False,
-        "description": "720x1280 (无黑边)"
+        "description": "720x1280 (手持高清 · 自动 1/2 硬解)"
     },
     "800x1280": {
         "width": 800,
@@ -53,7 +63,7 @@ RESOLUTION_SPECS: Dict[str, Dict[str, Any]] = {
         "padding_side": None,
         "padding_amount": 0,
         "rotate_180": False,
-        "description": "800x1280 (无黑边)"
+        "description": "800x1280 (B0.1 10寸大屏)"
     }
 }
 
@@ -75,8 +85,36 @@ DEFAULT_BACKGROUND_COLOR = "#000000"
 # ===== 过渡效果类型 =====
 TRANSITION_TYPES = ["none", "fade", "move", "swipe"]
 
-# ===== 叠加UI类型 =====
-OVERLAY_TYPES = ["none", "arknights", "image"]
+# ===== 叠加UI类型（完整对齐 ArkEpass-RTOS operators.c） =====
+OVERLAY_TYPES = [
+    "none",
+    "arknights",
+    "endfield",
+    "starrail",
+    "genshin",
+    "zzz",
+    "wuwa",
+    "bluearchive",
+    "bangdream",
+    "manosaba",
+    "danganronpa_v3",
+    "image",
+]
+
+OVERLAY_TYPE_LABELS: Dict[str, str] = {
+    "none": "无叠加 (none)",
+    "arknights": "明日方舟 (arknights)",
+    "endfield": "明日方舟：终末地 (endfield)",
+    "starrail": "崩坏：星穹铁道 (starrail)",
+    "genshin": "原神 (genshin)",
+    "zzz": "绝区零 (zzz)",
+    "wuwa": "鸣潮 (wuwa)",
+    "bluearchive": "蔚蓝档案 (bluearchive)",
+    "bangdream": "BanG Dream! (bangdream)",
+    "manosaba": "魔法少女的魔女审判 (manosaba)",
+    "danganronpa_v3": "弹丸论破 V3 (danganronpa_v3)",
+    "image": "静态图片叠加 (image)",
+}
 
 # ===== Arknights叠加UI图片尺寸 =====
 ARK_CLASS_ICON_SIZE = (50, 50)

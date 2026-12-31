@@ -780,6 +780,12 @@ def run_cxfreeze(skip_flasher=False, source_root=None):
         include_files.append((simulator_exe, target_path))
         print(f"  Including simulator: {simulator_exe}")
 
+    # ArkEPass Go Sidecar 运行时目录（含 arkepass-sidecar.exe / xfel.exe / libusb-1.0.dll / Drivers）
+    sidecar_bin_dir = "bin"
+    if os.path.isdir(sidecar_bin_dir):
+        include_files.append((sidecar_bin_dir, "bin"))
+        print(f"  Including Go Sidecar bin dir: {sidecar_bin_dir}")
+
     # flasher_dialog 运行时会直接调用 epass_flasher/bin 下的工具。
     # 缺失时不再中止构建，保留对话框功能，由运行时自行提示或引导下载。
     flasher_bin_dir = os.path.join("epass_flasher", "bin")
