@@ -5,9 +5,9 @@
 - 顶部原生 Fluent 2 SegmentedWidget + QStackedWidget（4 页：基本信息 / 视频配置 / 过渡效果 / 叠加 UI），
   每页独立无边框 QScrollArea；
 - 底部常驻「验证配置 / 导出素材 / 导出并直推通行证」操作栏，切到任何页签都可一键执行；
-- 叠加 UI 完整对齐 ArkEpass-RTOS 固件 12 套模板：
+- 叠加 UI 完整对齐 ArkEpass-RTOS 固件 13 套模板：
   - arknights / endfield：主代号 + 异格定语双输入框（自动 split/compose）、条码同步代号、endfield 不透明面板开关；
-  - starrail / genshin / zzz / wuwa / bangdream / manosaba / danganronpa_v3：13 字段通用通行证表单；
+  - starrail / genshin / zzz / wuwa / bangdream / manosaba / danganronpa_v3 / eva：13 字段通用通行证表单；
   - image / bluearchive：图片叠加表单。
 """
 

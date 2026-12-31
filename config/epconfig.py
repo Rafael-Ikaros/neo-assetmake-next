@@ -60,6 +60,7 @@ class OverlayType(Enum):
     BANGDREAM = "bangdream"
     MANOSABA = "manosaba"
     DANGANRONPA_V3 = "danganronpa_v3"
+    EVA = "eva"
 
     @classmethod
     def from_string(cls, value: str) -> "OverlayType":
@@ -86,6 +87,7 @@ PROFILE_OVERLAY_TYPES = frozenset({
     OverlayType.BANGDREAM,
     OverlayType.MANOSABA,
     OverlayType.DANGANRONPA_V3,
+    OverlayType.EVA,
 })
 
 

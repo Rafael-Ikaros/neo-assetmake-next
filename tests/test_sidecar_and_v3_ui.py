@@ -665,6 +665,7 @@ class SidecarAndDlcTests(unittest.TestCase):
             OverlayType.BANGDREAM,
             OverlayType.MANOSABA,
             OverlayType.DANGANRONPA_V3,
+            OverlayType.EVA,
         ):
             prof = PassProfileOverlayOptions(
                 appear_time=150000,
@@ -734,7 +735,7 @@ class SidecarAndDlcTests(unittest.TestCase):
                 self.assertFalse(panel.btn_remote_upload.isHidden())
 
             # 2. 模板切换联动与异格双输入框写回
-            self.assertEqual(panel.combo_overlay_type.count(), 12)
+            self.assertEqual(panel.combo_overlay_type.count(), 13)
 
             idx_ak = panel.combo_overlay_type.findData("arknights")
             panel.combo_overlay_type.setCurrentIndex(idx_ak)

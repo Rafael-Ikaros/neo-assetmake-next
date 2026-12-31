@@ -98,6 +98,7 @@ OVERLAY_TYPES = [
     "bangdream",
     "manosaba",
     "danganronpa_v3",
+    "eva",
     "image",
 ]
 
@@ -113,6 +114,7 @@ OVERLAY_TYPE_LABELS: Dict[str, str] = {
     "bangdream": "BanG Dream! (bangdream)",
     "manosaba": "魔法少女的魔女审判 (manosaba)",
     "danganronpa_v3": "弹丸论破 V3 (danganronpa_v3)",
+    "eva": "新世纪福音战士 · NERV (eva)",
     "image": "静态图片叠加 (image)",
 }
 
